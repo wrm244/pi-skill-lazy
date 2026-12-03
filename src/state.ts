@@ -13,8 +13,13 @@ export interface RouterState {
 	config: RouterConfig;
 	/** Where the config was read from, for `/skills` and `/skills init`. */
 	configPath: string;
-	/** Last full skill list the host handed us, kept so the tool works before a run starts. */
+	/**
+	 * The pristine list the host handed us. Never overwritten with the filtered list this
+	 * plugin writes back, or `/skills reload` would rebuild the catalog from its own output.
+	 */
 	skills: Skill[];
+	/** The exact array last assigned to `options.skills`, so a filtered list can be recognised. */
+	listedOut?: Skill[];
 	/** Catalog from the most recent prompt composition. */
 	catalog?: Catalog;
 	/** Lazily read frontmatter tags, cleared on `/skills reload`. */
@@ -27,7 +32,14 @@ export interface RouterState {
 
 /** Build the initial state for one session. */
 export function createState(config: RouterConfig, configPath: string): RouterState {
-	return { config, configPath, skills: [], catalog: undefined, tags: new TagCache(), loaded: new Map() };
+	return {
+		config,
+		configPath,
+		skills: [],
+		catalog: undefined,
+		tags: new TagCache(),
+		loaded: new Map(),
+	};
 }
 
 /**
@@ -36,6 +48,12 @@ export function createState(config: RouterConfig, configPath: string): RouterSta
  */
 export function seedSkills(state: RouterState, skills: Skill[]): void {
 	if (state.catalog === undefined && state.skills.length === 0) state.skills = skills;
+}
+
+/** Forget everything derived from the config, so the next prompt rebuilds it. */
+export function invalidateCatalog(state: RouterState): void {
+	state.catalog = undefined;
+	state.tags.clear();
 }
 
 /** The catalog for the current skills; built on demand before the first prompt runs. */

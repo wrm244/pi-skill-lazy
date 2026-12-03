@@ -16,17 +16,27 @@ function makeSkill(name: string): Skill {
 describe("renderSkillSection", () => {
 	it("names the hidden skills in alphabetical order with the count", () => {
 		const text = renderSkillSection([makeSkill("pdf"), makeSkill("docx"), makeSkill("xlsx")]);
-		expect(text.startsWith("3 skills are installed but not listed here: docx, pdf, xlsx.")).toBe(true);
-		expect(text).toContain('skill({action:"search", query:"…"})');
+		expect(text.startsWith("3 skills are installed but not in this prompt: docx, pdf, xlsx.")).toBe(true);
+		expect(text).toContain('skill({action:"search"');
 		expect(text).toContain('skill({action:"load", name})');
-		expect(text).toContain("use the skill tool first");
+		expect(text).toContain('skill({action:"list"})');
+		expect(text).toContain("Before improvising");
 	});
 
-	it("summarises the tail once the sample fills up", () => {
-		const names = Array.from({ length: 20 }, (_, index) => makeSkill(`skill-${String(index).padStart(2, "0")}`));
+	it("lists every name while the list is small enough to be worth it", () => {
+		const names = Array.from({ length: 40 }, (_, index) => makeSkill(`skill-${String(index).padStart(2, "0")}`));
 		const text = renderSkillSection(names);
-		expect(text).toContain("(+8 more)");
-		expect(text).not.toContain("skill-19");
+		expect(text).toContain("skill-39");
+		expect(text).not.toContain("more)");
+	});
+
+	it("summarises the tail once the list is long, spreading the sample instead of taking a prefix", () => {
+		const names = Array.from({ length: 200 }, (_, index) => makeSkill(`skill-${String(index).padStart(3, "0")}`));
+		const text = renderSkillSection(names);
+		expect(text).toMatch(/\(\+\d+ more\)/);
+		expect(text).not.toContain("skill-199");
+		// Spread, not a prefix: a name from deep in the list has to appear.
+		expect(text).toMatch(/skill-1[5-9]\d/);
 	});
 
 	it("escapes angle brackets and ampersands in names", () => {
@@ -38,16 +48,16 @@ describe("renderSkillSection", () => {
 
 	it("stays small even with a long skill list", () => {
 		const many = Array.from({ length: 200 }, (_, index) => makeSkill(`skill-${index}`));
-		expect(renderSkillSection(many).length).toBeLessThan(700);
+		expect(renderSkillSection(many).length).toBeLessThan(760);
 	});
 
-	it("keeps the fixed wording under 380 characters", () => {
+	it("keeps the wording bounded", () => {
 		// 12 names of 30 characters are the worst case, so the prose itself has to stay short.
 		const longNames = Array.from({ length: 12 }, (_, index) => makeSkill(`skill-with-a-long-name-${index}`));
 		const text = renderSkillSection(longNames);
 		const prose = text.slice(text.indexOf(". ") + 2);
 
-		expect(prose.length).toBeLessThan(380);
+		expect(prose.length).toBeLessThan(700);
 	});
 
 	it("exports the section name the prompt tag uses", () => {

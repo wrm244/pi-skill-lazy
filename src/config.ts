@@ -17,6 +17,11 @@ export interface RouterConfig {
 	maxSearchResults: number;
 	/** Extra query aliases merged on top of the built-in table (user keys win). */
 	aliases: Record<string, string[]>;
+	/**
+	 * Add one message to a turn when the request clearly matches a hidden skill, naming that
+	 * skill and the file to read. Off turns the plugin into a pure, silent router.
+	 */
+	annotatePrompt: boolean;
 	/** Print routing decisions to stderr. */
 	debug: boolean;
 }
@@ -36,6 +41,7 @@ export const DEFAULT_CONFIG: RouterConfig = {
 	listAllBelow: 12,
 	maxSearchResults: 5,
 	aliases: {},
+	annotatePrompt: true,
 	debug: false,
 };
 
@@ -59,7 +65,8 @@ function isAliasMap(value: unknown): value is Record<string, string[]> {
  *
  * Arrays are replaced wholesale (never concatenated); `aliases` is merged key by key,
  * with the user's key winning over a default key of the same name. Unknown keys are
- * ignored silently. Rejected fields keep their default and are named in `warnings`.
+ * ignored silently. Fields with the wrong shape keep their default and are named in
+ * `warnings`, which is worth saying out loud: the rest of the file did take effect.
  */
 export function mergeConfig(user: unknown, warnings: string[] = []): RouterConfig {
 	const merged: RouterConfig = { ...DEFAULT_CONFIG, aliases: { ...DEFAULT_CONFIG.aliases } };
@@ -69,7 +76,7 @@ export function mergeConfig(user: unknown, warnings: string[] = []): RouterConfi
 	}
 	const source = user as Record<string, unknown>;
 
-	const takeBoolean = (key: "enabled" | "debug") => {
+	const takeBoolean = (key: "enabled" | "debug" | "annotatePrompt") => {
 		const value = source[key];
 		if (value === undefined) return;
 		if (typeof value === "boolean") merged[key] = value;
@@ -89,6 +96,7 @@ export function mergeConfig(user: unknown, warnings: string[] = []): RouterConfi
 	};
 
 	takeBoolean("enabled");
+	takeBoolean("annotatePrompt");
 	takeBoolean("debug");
 	takeStrings("alwaysList");
 	takeStrings("alwaysListPatterns");
@@ -131,6 +139,6 @@ export function loadConfig(path: string): { config: RouterConfig; error?: string
 export function writeDefaultConfig(path: string): void {
 	if (existsSync(path)) return;
 	mkdirSync(dirname(path), { recursive: true });
-	const body = { ...DEFAULT_CONFIG, _readme: "See https://github.com/river/pi-skill-lazy#configuration" };
+	const body = { ...DEFAULT_CONFIG, _readme: "See https://github.com/wrm244/pi-skill-lazy#configuration" };
 	writeFileSync(path, `${JSON.stringify(body, null, 2)}\n`, "utf8");
 }

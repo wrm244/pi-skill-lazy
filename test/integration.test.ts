@@ -4,7 +4,7 @@ import type { Skill } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
 import { applyRouting } from "../src/apply.ts";
 import { DEFAULT_CONFIG, type RouterConfig } from "../src/config.ts";
-import { createState } from "../src/state.ts";
+import { createState, invalidateCatalog } from "../src/state.ts";
 
 vi.mock("node:fs", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("node:fs")>();
@@ -54,7 +54,7 @@ describe("applyRouting", () => {
 		const event = makeEvent(makeSkills());
 		applyRouting(stateWith(), event.systemPromptOptions);
 		const sections = event.systemPromptOptions.sections as Record<string, string>;
-		expect(sections["skill_lazy"]).toContain("25 skills are installed but not listed here");
+		expect(sections["skill_lazy"]).toContain("25 skills are installed but not in this prompt");
 		expect(sections["skill_lazy"]).toContain('skill({action:"search"');
 		expect(sections["preamble"]).toBe("hello");
 	});
@@ -94,14 +94,51 @@ describe("applyRouting", () => {
 		expect((event.systemPromptOptions.skills as Skill[]).map((skill) => skill.name)).toEqual(["a", "b"]);
 	});
 
-	it("promotes one skill when alwaysList matches nothing installed", () => {
+	it("promotes a few skills when alwaysList matches nothing installed", () => {
 		const skills = Array.from({ length: 20 }, (_, index) => makeSkill(`filler-${index}`));
 		const event = makeEvent(skills);
 		const catalog = applyRouting(stateWith({ alwaysList: [], alwaysListPatterns: [] }), event.systemPromptOptions);
-		expect(catalog?.listed).toHaveLength(1);
-		expect(catalog?.forcedListed).toBeDefined();
+		expect(catalog?.listed).toHaveLength(3);
+		expect(catalog?.promoted).toHaveLength(3);
 		const sections = event.systemPromptOptions.sections as Record<string, string>;
-		expect(sections["skill_lazy"]).toContain("19 skills are installed but not listed here");
+		expect(sections["skill_lazy"]).toContain("17 skills are installed but not in this prompt");
+	});
+
+	it("keeps the hidden set intact after a config reload", () => {
+		const state = stateWith();
+		const options = makeEvent(makeSkills()).systemPromptOptions as { skills?: Skill[]; sections?: Record<string, string> };
+		applyRouting(state, options);
+		const before = state.catalog!.hidden.length;
+
+		// `/skills reload` clears the catalog but keeps the pristine list; the host then hands
+		// back the filtered array this plugin wrote, which must not become the new source.
+		invalidateCatalog(state);
+		applyRouting(state, options);
+
+		expect(state.catalog!.hidden.length).toBe(before);
+		expect(state.skills).toHaveLength(30);
+	});
+
+	it("adds the skill tool back when the host selected a smaller tool set", () => {
+		const options = makeEvent(makeSkills()).systemPromptOptions as {
+			skills?: Skill[];
+			sections?: Record<string, string>;
+			selectedTools?: string[];
+		};
+		options.selectedTools = ["read", "bash"];
+		applyRouting(stateWith(), options);
+		expect(options.selectedTools).toContain("skill");
+	});
+
+	it("leaves a tool selection that already has the skill tool alone", () => {
+		const options = makeEvent(makeSkills()).systemPromptOptions as {
+			skills?: Skill[];
+			sections?: Record<string, string>;
+			selectedTools?: string[];
+		};
+		options.selectedTools = ["read", "skill"];
+		applyRouting(stateWith(), options);
+		expect(options.selectedTools).toEqual(["read", "skill"]);
 	});
 
 	it("leaves the host's own prompt formatter with only the routed skills", () => {

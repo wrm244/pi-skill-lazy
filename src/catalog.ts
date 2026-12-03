@@ -1,6 +1,9 @@
 import type { Skill } from "@earendil-works/pi-coding-agent";
 import type { RouterConfig } from "./config.ts";
 
+/** How many skills are promoted into the prompt when `alwaysList` matches nothing. */
+const PROMOTE_COUNT = 3;
+
 /** Skills that share a source, e.g. everything the user installed globally. */
 export interface SkillGroup {
 	source: string;
@@ -22,10 +25,10 @@ export interface Catalog {
 	/** True when everything is listed anyway, so no router section is worth printing. */
 	degenerate: boolean;
 	/**
-	 * Set when `alwaysList` matched nothing but skills exist: the shortest skill was promoted
-	 * into the prompt anyway, so the model is never left with zero visible skills.
+	 * Set when `alwaysList` matched nothing but skills exist: a few skills were promoted into
+	 * the prompt anyway, so the model is never left with zero visible skills.
 	 */
-	forcedListed?: Skill;
+	promoted?: Skill[];
 }
 
 function escapeRegExp(text: string): string {
@@ -75,8 +78,10 @@ export function buildCatalog(skills: Skill[], config: RouterConfig): Catalog {
 		if (!byName.has(skill.name)) byName.set(skill.name, skill);
 	}
 
+	// A name in the config is written by hand, so compare it the way a person would.
+	const alwaysList = new Set(config.alwaysList.map((name) => name.trim().toLowerCase()));
 	const wantsListed = (skill: Skill): boolean =>
-		config.alwaysList.includes(skill.name) || matchesAny(skill.name, config.alwaysListPatterns);
+		alwaysList.has(skill.name.toLowerCase()) || matchesAny(skill.name, config.alwaysListPatterns);
 
 	const listEverything =
 		!config.enabled || routable.length === 0 || routable.length <= config.listAllBelow || routable.every(wantsListed);
@@ -84,15 +89,17 @@ export function buildCatalog(skills: Skill[], config: RouterConfig): Catalog {
 	const listed = listEverything ? routable : routable.filter(wantsListed);
 	let hidden = listEverything ? [] : routable.filter((skill) => !wantsListed(skill));
 
-	// Hide everything and the model sees no skill at all; promote one so the prompt never
-	// loses its last entry. The shortest description costs the fewest tokens.
-	let forcedListed: Skill | undefined;
+	// Hide everything and the model sees no skill at all, so promote a few as a floor. The
+	// shortest descriptions cost the fewest tokens, and a handful beats a single arbitrary
+	// pick when none of the configured names is installed.
+	let promoted: Skill[] | undefined;
 	if (!listEverything && listed.length === 0 && hidden.length > 0) {
-		forcedListed = [...hidden].sort(
-			(a, b) => a.description.length - b.description.length || byText(a.name, b.name),
-		)[0]!;
-		listed.push(forcedListed);
-		hidden = hidden.filter((skill) => skill !== forcedListed);
+		promoted = [...hidden]
+			.sort((a, b) => a.description.length - b.description.length || byText(a.name, b.name))
+			.slice(0, PROMOTE_COUNT);
+		listed.push(...promoted);
+		const promotedNames = new Set(promoted.map((skill) => skill.name));
+		hidden = hidden.filter((skill) => !promotedNames.has(skill.name));
 	}
 
 	return {
@@ -102,6 +109,6 @@ export function buildCatalog(skills: Skill[], config: RouterConfig): Catalog {
 		byName,
 		groups: groupSkills(routable),
 		degenerate: hidden.length === 0,
-		...(forcedListed ? { forcedListed } : {}),
+		...(promoted ? { promoted } : {}),
 	};
 }

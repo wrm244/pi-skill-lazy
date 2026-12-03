@@ -58,7 +58,7 @@ describe("renderDoctor", () => {
 		const state = stateWith({ alwaysList: ["not-installed-anywhere"] });
 		state.skills = SKILLS;
 
-		expect(renderDoctor(state)).toContain("forced: none of alwaysList is installed");
+		expect(renderDoctor(state)).toContain("promoted: none of alwaysList is installed");
 	});
 
 	it("reports a config file that failed to parse", () => {

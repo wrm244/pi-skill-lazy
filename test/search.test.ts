@@ -1,7 +1,7 @@
 import type { Skill } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 import { BUILTIN_ALIASES } from "../src/aliases.ts";
-import { editDistance, searchSkills } from "../src/search.ts";
+import { editDistance, scoreSkill, searchSkills } from "../src/search.ts";
 
 function makeSkill(name: string, description = ""): Skill {
 	return {
@@ -70,6 +70,73 @@ describe("searchSkills", () => {
 			},
 		});
 		expect(Array.isArray(broken)).toBe(true);
+	});
+});
+
+describe("ranking signals", () => {
+	it("weighs a word the query only reached through the alias table below the query's own word", () => {
+		const gitSkill = makeSkill("git-worktree", "Isolate work in another checkout");
+		const commitSkill = makeSkill("commit-helper", "Commit in the house style");
+		const query = { tokens: ["git", "commit"], phrases: [], text: "git 提交", literal: new Set(["git"]) };
+		const idf = new Map([
+			["git", 1],
+			["commit", 1],
+		]);
+		expect(scoreSkill(gitSkill, query, idf)).toBeGreaterThan(scoreSkill(commitSkill, query, idf));
+	});
+
+	it("finds a skill by its acronym", () => {
+		const skills = [makeSkill("test-driven-development", "Write the test first"), makeSkill("dart-add-unit-test", "Unit tests")];
+		expect(searchSkills(skills, "tdd", opts)[0]?.skill.name).toBe("test-driven-development");
+	});
+
+	it("puts a skill whose name is most of the query above one that shares a single word", () => {
+		const skills = [
+			makeSkill("security-audit", "Find vulnerabilities"),
+			makeSkill("requesting-code-review", "Ask someone to review a change"),
+		];
+		expect(searchSkills(skills, "code review", opts)[0]?.skill.name).toBe("requesting-code-review");
+	});
+
+	it("sends a pdf request to the pdf skill, not the docx one that warns about pdfs", () => {
+		const skills = [
+			makeSkill("docx", "Create and edit Word documents. Do NOT use for PDFs: use the pdf skill."),
+			makeSkill("pdf", "Read, fill and merge PDF files."),
+			...fillers,
+		];
+		expect(searchSkills(skills, "convert this to a pdf", opts)[0]?.skill.name).toBe("pdf");
+		expect(searchSkills(skills, "make a pdf", opts)[0]?.skill.name).toBe("pdf");
+	});
+
+	it("answers a short spoken Chinese request through the alias table", () => {
+		const hits = searchSkills(fixtures, "做个表，把数据填进去", opts);
+		expect(hits[0]?.skill.name).toBe("xlsx");
+	});
+
+	it("does not let one shared Chinese character outrank a real match", () => {
+		const skills = [
+			makeSkill("xlsx", "Create and edit spreadsheets"),
+			makeSkill("noise", "当你不知道选哪个技能时使用，给它几个词就好"),
+			...fillers,
+		];
+		const hits = searchSkills(skills, "弄个表格", opts);
+		expect(hits[0]?.skill.name).toBe("xlsx");
+	});
+
+	it("returns nothing rather than a confident wrong answer", () => {
+		// Every word here is filler, so any hit would be noise dressed up as a lead.
+		expect(searchSkills(fixtures, "help me with this", opts)).toEqual([]);
+		expect(searchSkills(fixtures, "make a powerpoint", opts)).toEqual([]);
+	});
+
+	it("matches an accented or non-Latin word in a name", () => {
+		const skills = [makeSkill("Übersicht", "Overview of a project"), ...fillers];
+		expect(searchSkills(skills, "ubersicht", opts)[0]?.skill.name).toBe("Übersicht");
+	});
+
+	it("prefers the shorter name when two skills score the same", () => {
+		const skills = [makeSkill("very-long-docx-helper", "Word files"), makeSkill("docx", "Word files")];
+		expect(searchSkills(skills, "docx", opts)[0]?.skill.name).toBe("docx");
 	});
 });
 

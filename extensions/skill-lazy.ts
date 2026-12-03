@@ -1,14 +1,15 @@
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Box, Text } from "@earendil-works/pi-tui";
 import { applyRouting } from "../src/apply.ts";
 import { parseSkillsCommand, runSkillsCommand, type CommandDeps } from "../src/commands.ts";
 import { loadConfig, resolveConfigPath } from "../src/config.ts";
 import { readPluginVersion, versionLine } from "../src/doctor.ts";
+import { buildPromptHint } from "../src/hint.ts";
 import { fetchLatestVersion } from "../src/latest.ts";
 import { renderStartupNotice } from "../src/section.ts";
-import { createState, seedSkills, type RouterState } from "../src/state.ts";
+import { createState, invalidateCatalog, seedSkills, type RouterState } from "../src/state.ts";
 import { executeSkillTool, skillToolParameters, type SkillToolParams } from "../src/tool.ts";
 
 /** Custom entry type for the `/skills` listing, rendered in the transcript. */
@@ -19,22 +20,28 @@ const STARTUP_TYPE = "skill-lazy-startup";
 
 const SUBCOMMANDS = ["search", "stats", "doctor", "reload", "init"];
 
-/** Pi's agent directory, the same one `--agent-dir` and `PI_CODING_AGENT_DIR` point at. */
+/**
+ * Pi's agent directory, the same one `--agent-dir` and `PI_CODING_AGENT_DIR` point at.
+ *
+ * Read on every call, never cached: `--agent-dir` sets the variable while the process is
+ * already running, and a `~` in the value is the user's home, not a directory named `~`.
+ */
 function agentDir(): string {
 	const override = process.env["PI_CODING_AGENT_DIR"];
-	return override && override.length > 0 ? override : join(homedir(), ".pi", "agent");
+	const raw = override && override.length > 0 ? override : join(homedir(), ".pi", "agent");
+	return resolve(raw.startsWith("~") ? join(homedir(), raw.slice(1)) : raw);
 }
 
 export default function skillRouter(pi: ExtensionAPI): void {
 	let state: RouterState | undefined;
-	/** Warn once per session that the always-listed names matched nothing. */
-	let forcedWarned = false;
 	/** The startup banner is posted once per session, after the first catalog exists. */
 	let startupShown = false;
-	const configPath = resolveConfigPath(agentDir());
+	/** Hidden skills already hinted in this session, so the same tip is not repeated. */
+	const hinted = new Set<string>();
 
 	const ensure = (warn?: (message: string) => void): RouterState => {
 		if (state) return state;
+		const configPath = resolveConfigPath(agentDir());
 		const { config, error } = loadConfig(configPath);
 		if (error && warn) warn(error);
 		state = createState(config, configPath);
@@ -45,11 +52,12 @@ export default function skillRouter(pi: ExtensionAPI): void {
 	pi.registerTool({
 		name: "skill",
 		label: "Skill Router",
-		description: "Find and locate installed skills that are not listed in the system prompt.",
-		promptSnippet: "skill — search, list, or locate an installed skill that is not listed in this prompt",
+		description:
+			"Find an installed skill that is not listed in the system prompt: search by task, file type, language, or part of a name, then get the path to read.",
+		promptSnippet: "skill — search, list, or locate any installed skill, listed or not",
 		promptGuidelines: [
-			'Call the skill tool with action "search" when a task might match a skill that is not listed in this prompt.',
-			'Use action "list" when you do not know what to search for and want every installed skill name.',
+			'When the user asks for something that names a file type, library, language, format or workflow no skill above covers (a spreadsheet, a Word or PDF file, slides, a diagram, Dart, Flutter), call the skill tool with action "search" and the user\'s own words before improvising.',
+			'If search returns nothing useful, call the skill tool with action "list" once rather than guessing.',
 			'Search and load a skill before starting work it covers, rather than working from memory.',
 			'Never guess a skill\'s contents from its name: use action "load", then read the returned file.',
 		],
@@ -93,13 +101,15 @@ export default function skillRouter(pi: ExtensionAPI): void {
 				},
 				reloadConfig() {
 					const current = ensure();
-					const { config, error } = loadConfig(configPath);
+					const { config, error } = loadConfig(resolveConfigPath(agentDir()));
 					if (error) ctx.ui.notify(`skill-lazy: ${error}`, "warning");
 					current.config = config;
+					current.configPath = resolveConfigPath(agentDir());
 					current.configError = error;
-					current.catalog = undefined;
-					current.tags.clear();
-					forcedWarned = false;
+					// `state.skills` still holds the list the host gave us, so the next turn
+					// partitions the real catalog again instead of this plugin's own output.
+					invalidateCatalog(current);
+					hinted.clear();
 				},
 			};
 			// A command can arrive before the first prompt; take the host's list so the counts are real.
@@ -118,13 +128,14 @@ export default function skillRouter(pi: ExtensionAPI): void {
 	pi.on("session_start", (_event, ctx) => {
 		// A new session may have a new config file; drop everything derived from the old one.
 		state = undefined;
-		forcedWarned = false;
 		startupShown = false;
+		hinted.clear();
 		ensure((message) => ctx.ui.notify(`skill-lazy: ${message}`, "warning"));
 	});
 
 	pi.on("before_agent_start", (event, ctx) => {
 		const current = ensure((message) => ctx.ui.notify(`skill-lazy: ${message}`, "warning"));
+		const prompt = event.messageType === "user" ? event.prompt : "";
 		const catalog = applyRouting(current, event.systemPromptOptions);
 
 		if (catalog && ctx.hasUI && !startupShown) {
@@ -133,17 +144,24 @@ export default function skillRouter(pi: ExtensionAPI): void {
 				text: renderStartupNotice(catalog.listed.length, catalog.hidden.length),
 			});
 		}
-		if (catalog?.forcedListed && !forcedWarned) {
-			forcedWarned = true;
-			ctx.ui.notify(
-				`skill-lazy: none of alwaysList is installed; kept "${catalog.forcedListed.name}" in the prompt so the model still sees a skill.`,
-				"warning",
-			);
-		}
 		if (current.config.debug) {
 			process.stderr.write(
 				`[skill-lazy] listed=${catalog?.listed.length ?? "disabled"} hidden=${catalog?.hidden.length ?? "disabled"}\n`,
 			);
 		}
+
+		// A model that never decides to search still reads a message aimed at its turn, so the
+		// likely skill is named once per session instead of only promised in the prompt.
+		const hint = buildPromptHint(current, prompt);
+		if (!hint || hinted.has(hint.skillName)) return;
+		hinted.add(hint.skillName);
+		if (current.config.debug) process.stderr.write(`[skill-lazy] hint=${hint.skillName}\n`);
+		return {
+			message: {
+				customType: "skill-lazy-hint",
+				content: [{ type: "text", text: hint.text }],
+				display: false,
+			},
+		};
 	});
 }

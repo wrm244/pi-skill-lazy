@@ -1,28 +1,37 @@
-const HAN = /\p{Script=Han}/u;
-const ASCII_WORD = /[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+/g;
+/** Scripts written without spaces, so a run of them needs n-grams to be searchable. */
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
-function isHan(char: string): boolean {
-	return HAN.test(char);
-}
-
-/** Split one non-CJK chunk into lowercase words, expanding camelCase and dropping short noise. */
-function asciiWords(chunk: string): string[] {
-	const words: string[] = [];
-	for (const part of chunk.split(/[^\p{L}\p{N}]+/u)) {
-		if (part.length === 0) continue;
-		for (const piece of part.match(ASCII_WORD) ?? []) {
-			const word = piece.toLowerCase();
-			if (word.length >= 2) words.push(word);
-		}
-	}
-	return words;
+function isCjk(char: string): boolean {
+	return CJK.test(char);
 }
 
 /**
- * Turn free text into search tokens: lowercase ASCII words (camelCase and separators split,
- * single letters dropped) plus, for every run of CJK characters, its 2-grams and the run
- * itself. All Han scripts (Chinese, Japanese kanji) are treated the same, so no dictionary
- * is needed. Duplicates are removed, first-seen order kept.
+ * Split one piece of non-CJK text into lowercase words.
+ *
+ * `\p{L}` rather than `A-Z`, because a skill named `Übersicht` or described in Russian is a
+ * skill people will search for; accents are folded afterwards so `café` meets `cafe`.
+ */
+function words(piece: string): string[] {
+	const parts = piece.match(/[\p{L}\p{N}]+/gu) ?? [];
+	const out: string[] = [];
+	for (const part of parts) {
+		// camelCase and PascalCase are how skills are named, so split them like hyphens.
+		for (const chunk of part.match(/[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\p{Lu}\p{Ll}+|\p{N}+|[^\p{Lu}\p{N}]+/gu) ?? []) {
+			const folded = chunk.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
+			if (folded.length >= 2) out.push(folded);
+		}
+	}
+	return out;
+}
+
+/**
+ * Turn free text into search tokens.
+ *
+ * Latin words are lowercased, accent-folded and split on separators and camelCase. Runs of
+ * CJK characters contribute their 2-grams, their single characters and the run itself: 2-grams
+ * are what carry meaning in Chinese and Japanese, and the unigrams are what make a short
+ * colloquial request such as 做个表 match a description that says 表格. Duplicates are removed
+ * in first-seen order, so the token list stays small.
  */
 export function tokenize(text: string): string[] {
 	const tokens: string[] = [];
@@ -36,20 +45,21 @@ export function tokenize(text: string): string[] {
 	let index = 0;
 	while (index < text.length) {
 		const char = text[index]!;
-		if (isHan(char)) {
+		if (isCjk(char)) {
 			let end = index;
-			while (end < text.length && isHan(text[end]!)) end++;
+			while (end < text.length && isCjk(text[end]!)) end++;
 			const run = text.slice(index, end);
-			if (run.length >= 2) {
-				for (let offset = 0; offset + 1 < run.length; offset++) push(run.slice(offset, offset + 2));
-				push(run);
+			for (let offset = 0; offset < run.length; offset++) {
+				push(run[offset]!);
+				if (offset + 1 < run.length) push(run.slice(offset, offset + 2));
 			}
+			if (run.length >= 2) push(run);
 			index = end;
 			continue;
 		}
 		let end = index;
-		while (end < text.length && !isHan(text[end]!)) end++;
-		for (const word of asciiWords(text.slice(index, end))) push(word);
+		while (end < text.length && !isCjk(text[end]!)) end++;
+		for (const word of words(text.slice(index, end))) push(word);
 		index = end;
 	}
 
@@ -61,12 +71,12 @@ export function hanPhrases(text: string): string[] {
 	const phrases: string[] = [];
 	let index = 0;
 	while (index < text.length) {
-		if (!isHan(text[index]!)) {
+		if (!isCjk(text[index]!)) {
 			index++;
 			continue;
 		}
 		let end = index;
-		while (end < text.length && isHan(text[end]!)) end++;
+		while (end < text.length && isCjk(text[end]!)) end++;
 		if (end - index >= 2) phrases.push(text.slice(index, end));
 		index = end;
 	}

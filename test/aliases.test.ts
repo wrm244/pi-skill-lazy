@@ -21,7 +21,23 @@ describe("expandQuery", () => {
 	});
 
 	it("still fires on a whole word, case-insensitively", () => {
-		expect(expandQuery("Test the parser", BUILTIN_ALIASES).tokens).toContain("coverage");
+		expect(expandQuery("Test the parser", BUILTIN_ALIASES).tokens).toContain("spec");
+	});
+
+	it("does not fire inside a longer word", () => {
+		// "latest", "digital" and "guide" used to pull in test, git and ui words.
+		const tokens = expandQuery("the latest digital guide", BUILTIN_ALIASES).tokens;
+		expect(tokens).not.toContain("spec");
+		expect(tokens).not.toContain("git");
+		expect(tokens).not.toContain("ui");
+	});
+
+	it("keeps the cross-format pairs apart", () => {
+		// docx's description says "Do NOT use for PDFs", so a pdf query must not become docx.
+		const pdf = expandQuery("convert this to a pdf", BUILTIN_ALIASES).tokens;
+		expect(pdf).toContain("pdf");
+		expect(pdf).not.toContain("docx");
+		expect(expandQuery("word file", BUILTIN_ALIASES).tokens).not.toContain("filesystem");
 	});
 
 	it("keeps the raw tokens so an exact name still matches", () => {

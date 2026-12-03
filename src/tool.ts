@@ -12,6 +12,12 @@ const MAX_DESCRIPTION = 120;
 /** Hard ceiling on `search` hits, whatever the caller or the config asks for. */
 const MAX_HITS = 20;
 
+/**
+ * `list` is a fallback for "I do not know what to search for", not a dump of the whole disk.
+ * Past this many names the model gets the first hundred group by group and is told to search.
+ */
+const MAX_LISTED_NAMES = 100;
+
 /** Arguments of one `skill` tool call. */
 export interface SkillToolParams {
 	action: "search" | "list" | "load";
@@ -38,7 +44,10 @@ export const skillToolParameters = Type.Object({
 
 function truncate(text: string, max = MAX_DESCRIPTION): string {
 	const single = text.replace(/\s+/g, " ").trim();
-	return single.length <= max ? single : `${single.slice(0, max - 1)}…`;
+	if (single.length <= max) return single;
+	// Slice on code points, so a description ending in an emoji is not cut in half.
+	const chars = Array.from(single);
+	return `${chars.slice(0, max - 1).join("")}…`;
 }
 
 /** Escape a value for use inside a double-quoted attribute of the pointer element. */
@@ -46,20 +55,46 @@ function escapeAttr(text: string): string {
 	return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+const MISS =
+	"No skill matched. Search a shorter, more generic word, or use action \"list\" to see every skill name.";
+
 /** One ranked hit per line: name, path, short description. */
 export function formatSearchHits(hits: SearchHit[]): string {
-	if (hits.length === 0) return "No skill matched. Try a broader query, or action \"list\" to see every skill name.";
-	return hits
-		.map((hit) => `- ${hit.skill.name} — ${hit.skill.filePath} — ${truncate(hit.skill.description)}`)
-		.join("\n");
+	if (hits.length === 0) return MISS;
+	const rows = hits.map(
+		(hit) => `- ${hit.skill.name} — ${hit.skill.filePath} — ${truncate(hit.skill.description)}`,
+	);
+	if (rows.length === 1) return `${rows[0]}\nRead that file with the read tool before following it.`;
+	return `${rows.join("\n")}\nRead the one that fits with the read tool; use action "load" for an exact name.`;
 }
 
-/** Every skill name, grouped by where it came from. */
+/**
+ * Every skill name, grouped by where it came from.
+ *
+ * Capped at `MAX_LISTED_NAMES` in total, because a thousand names in one result is a wall the
+ * model stops reading; the tail is reported as a count with a pointer back to `search`.
+ */
 export function formatList(catalog: Catalog): string {
 	if (catalog.all.length === 0) return "No skills are installed.";
-	return catalog.groups
-		.map((group) => `${group.source} (${group.skills.length})\n${group.skills.map((skill) => `- ${skill.name}`).join("\n")}`)
-		.join("\n\n");
+	const lines: string[] = [];
+	let shown = 0;
+	for (const group of catalog.groups) {
+		const names: string[] = [];
+		for (const skill of group.skills) {
+			if (shown >= MAX_LISTED_NAMES) break;
+			names.push(`- ${skill.name}`);
+			shown++;
+		}
+		if (names.length === 0) continue;
+		const rest = group.skills.length - names.length;
+		const header = rest > 0 ? `${group.source} (${group.skills.length}, showing ${names.length})` : `${group.source} (${group.skills.length})`;
+		lines.push([header, ...names].join("\n"));
+	}
+	const hidden = catalog.all.length - shown;
+	if (hidden > 0) {
+		lines.push(`(+${hidden} more skills not listed here. Use action "search" with a word or two to find one.)`);
+	}
+	return lines.join("\n\n");
 }
 
 /** A pointer to the skill file, or the closest names when the lookup misses. */
@@ -95,7 +130,7 @@ export function executeSkillTool(state: RouterState, params: SkillToolParams): S
 	const catalog = catalogOf(state);
 
 	if (params.action === "search") {
-		const query = (params.query ?? "").trim();
+		const query = (params.query ?? "").trim() || (params.name ?? "").trim();
 		if (query.length === 0) {
 			return { text: 'Missing query. Call skill with action "search" and a query.', isError: true };
 		}
@@ -106,6 +141,9 @@ export function executeSkillTool(state: RouterState, params: SkillToolParams): S
 			aliases: effectiveAliases(state.config.aliases),
 			tagsOf: (skill) => state.tags.get(skill),
 		});
+		if (hits.length === 0) {
+			return { text: `${MISS} (${catalog.all.length} skills are installed.)` };
+		}
 		return { text: formatSearchHits(hits) };
 	}
 
@@ -126,6 +164,24 @@ export function executeSkillTool(state: RouterState, params: SkillToolParams): S
 			aliases: effectiveAliases(state.config.aliases),
 			tagsOf: (skill) => state.tags.get(skill),
 		});
+		// A fragment of a long name is enough: "code review" should reach requesting-code-review
+		// in one call instead of costing the model a second round trip through search.
+		const needle = name.toLowerCase();
+		const near =
+			needle.length >= 3
+				? suggestions.find((hit) => {
+						const candidate = hit.skill.name.toLowerCase();
+						return candidate.includes(needle) || needle.includes(candidate);
+					})
+				: undefined;
+		if (near) {
+			const others = suggestions.filter((hit) => hit !== near).map((hit) => hit.skill.name);
+			const tail =
+				others.length > 0
+					? `\n(Matched by part of the name; if that is the wrong one, also close: ${others.join(", ")}.)`
+					: `\n(Matched by part of the name, not exactly.)`;
+			return { text: `${formatLoadResult(near.skill, [])}${tail}` };
+		}
 		return { text: formatLoadResult(undefined, suggestions) };
 	}
 

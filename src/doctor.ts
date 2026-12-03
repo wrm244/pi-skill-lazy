@@ -62,9 +62,9 @@ export function renderDoctor(state: RouterState): string {
 		`prompt section: ${section.length} chars (about ${tokens} tokens)`,
 		`routing: ${routingState(state, catalog)}`,
 	];
-	if (catalog?.forcedListed) {
+	if (catalog?.promoted && catalog.promoted.length > 0) {
 		lines.push(
-			`forced: none of alwaysList is installed, so "${catalog.forcedListed.name}" was kept in the prompt`,
+			`promoted: none of alwaysList is installed, so ${catalog.promoted.map((skill) => `"${skill.name}"`).join(", ")} kept the prompt non-empty`,
 		);
 	}
 	return lines.join("\n");

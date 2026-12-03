@@ -105,7 +105,27 @@ describe("executeSkillTool", () => {
 
 	it("load miss suggests real names", () => {
 		const state = makeState();
-		expect(executeSkillTool(state, { action: "load", name: "xls" }).text).toContain("No skill named");
+		expect(executeSkillTool(state, { action: "load", name: "spreadsheet tools" }).text).toContain("No skill named");
+	});
+
+	it("load accepts a fragment of a name instead of costing a second call", () => {
+		const state = makeState();
+		const text = executeSkillTool(state, { action: "load", name: "doc" }).text;
+		expect(text).toContain(`location="${docx.filePath}"`);
+		expect(text).toContain("Matched by part of the name");
+	});
+
+	it("search takes a name when the query is missing", () => {
+		const state = makeState();
+		const text = executeSkillTool(state, { action: "search", name: "xlsx" }).text;
+		expect(text).toContain("xlsx");
+	});
+
+	it("tells the model how many skills exist when a search finds nothing", () => {
+		const state = makeState();
+		const text = executeSkillTool(state, { action: "search", query: "quantum chromodynamics" }).text;
+		expect(text).toContain("No skill matched");
+		expect(text).toContain(`${state.catalog?.all.length} skills are installed`);
 	});
 
 	it("asks for the missing argument", () => {
@@ -138,9 +158,25 @@ describe("executeSkillTool hardening", () => {
 	it("caps hits at the requested limit", () => {
 		const state = makeState();
 		const all = executeSkillTool(state, { action: "search", query: "helper", limit: 20 }).text.split("\n");
-		const one = executeSkillTool(state, { action: "search", query: "helper", limit: 1 }).text.split("\n");
+		const one = executeSkillTool(state, { action: "search", query: "helper", limit: 1 })
+			.text.split("\n")
+			.filter((line) => line.startsWith("- "));
 		expect(one).toHaveLength(1);
 		expect(all.length).toBeGreaterThan(1);
+	});
+
+	it("caps a long list and points back at search", () => {
+		const state = makeState();
+		state.skills = Array.from({ length: 250 }, (_, index) => ({
+			...state.skills[0]!,
+			name: `bulk-${String(index).padStart(3, "0")}`,
+			filePath: `/skills/bulk-${index}/SKILL.md`,
+			baseDir: `/skills/bulk-${index}`,
+		}));
+		state.catalog = undefined;
+		const lines = executeSkillTool(state, { action: "list" }).text.split("\n");
+		expect(lines.filter((line) => line.startsWith("- "))).toHaveLength(100);
+		expect(lines.join("\n")).toContain("(+150 more skills not listed here.");
 	});
 
 	it("loads a name regardless of case", () => {

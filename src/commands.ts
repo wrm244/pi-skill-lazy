@@ -20,6 +20,9 @@ function truncate(text: string): string {
 	return single.length <= DESCRIPTION_WIDTH ? single : `${single.slice(0, DESCRIPTION_WIDTH - 1)}…`;
 }
 
+/** How many skills one `/skills` listing prints before it points at search instead. */
+const MAX_SUMMARY_NAMES = 120;
+
 /** Every skill, with `*` marking the ones the prompt already lists. */
 export function handleSkillsSummary(deps: CommandDeps): string {
 	const { state } = deps;
@@ -29,13 +32,22 @@ export function handleSkillsSummary(deps: CommandDeps): string {
 	const listedNames = new Set(catalog.listed.map((skill) => skill.name));
 	const header = `${catalog.all.length} skills: ${catalog.listed.length} listed in the prompt, ${catalog.hidden.length} hidden by skill-lazy. "*" marks a listed skill.\n/skills search <query> · /skills stats · /skills doctor · /skills reload · /skills init`;
 
-	const groups = catalog.groups.map((group) => {
-		const lines = group.skills.map((skill) => {
+	let shown = 0;
+	const groups: string[] = [];
+	for (const group of catalog.groups) {
+		if (shown >= MAX_SUMMARY_NAMES) break;
+		const lines: string[] = [];
+		for (const skill of group.skills) {
+			if (shown >= MAX_SUMMARY_NAMES) break;
 			const star = listedNames.has(skill.name) ? "*" : " ";
-			return `${star} ${skill.name} — ${truncate(skill.description)}`;
-		});
-		return `${group.source} (${group.skills.length})\n${lines.join("\n")}`;
-	});
+			lines.push(`${star} ${skill.name} — ${truncate(skill.description)}`);
+			shown++;
+		}
+		if (lines.length === 0) continue;
+		groups.push(`${group.source} (${group.skills.length})\n${lines.join("\n")}`);
+	}
+	const rest = catalog.all.length - shown;
+	if (rest > 0) groups.push(`(+${rest} more — /skills search <query> narrows this list.)`);
 
 	return [header, ...groups].join("\n\n");
 }

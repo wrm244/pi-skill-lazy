@@ -47,7 +47,9 @@ The tool itself:
 
 `load` returns a path rather than the file body on purpose: the path is a handful of tokens, the body can be thousands, and Pi's own skill loading works the same way.
 
-Search is bilingual out of the box. A Chinese query is tokenized into 2-grams, mapped to English terms through a built-in alias table (`表格 → spreadsheet xlsx`, `幻灯片 → slide presentation pptx`, `调试 → debug`), and scored against skill names, tags and descriptions. `~/.pi/agent/skill-lazy.json` extends the table with your own aliases.
+Search is multilingual out of the box. Latin text is tokenized and accent-folded (`café` meets `cafe`), Chinese, Japanese and Korean runs are tokenized into characters and 2-grams, and the query is mapped to English terms through a built-in alias table (`表格 → spreadsheet xlsx`, `做个表 → xlsx`, `幻灯片/スライド → slide pptx`, `调试 → debug`), then scored against skill names, tags and descriptions. `~/.pi/agent/skill-lazy.json` extends the table with your own aliases, which is the way to cover a language the built-in table does not.
+
+Filler words are dropped and a hit has to match a name, a tag or a description word before it is reported, so `help me with this` returns "No skill matched" instead of a plausible wrong skill.
 
 ## Startup banner
 
@@ -76,8 +78,8 @@ You do not need the model to find a skill for you:
 `/skills doctor` is the one to reach for when something looks off — the banner does not appear, the counts are not what you expect, or an update went to the wrong version:
 
 ```
-pi-skill-lazy doctor
-plugin: 0.3.0
+/skills doctor
+plugin: 0.4.0
 config: /Users/you/.pi/agent/skill-lazy.json (missing, built-in defaults in use)
 enabled: yes
 skills: 57 installed
@@ -102,7 +104,7 @@ published: 0.3.0 (up to date)
   "alwaysHide": ["fluffy-*"],
   "listAllBelow": 12,
   "maxSearchResults": 5,
-  "aliases": { "报表": "report spreadsheet" }
+  "aliases": { "报表": ["report", "spreadsheet"], "図": ["diagram", "chart"] }
 }
 ```
 
@@ -113,11 +115,14 @@ published: 0.3.0 (up to date)
 | `alwaysListPatterns` | `[]` | glob patterns over skill names (`"dart-*"`), case-insensitive |
 | `alwaysHide` | `[]` | glob patterns that never enter the prompt, even if listed |
 | `listAllBelow` | `12` | below this many installed skills, everything is listed and routing does nothing |
-| `maxSearchResults` | `5` | default number of `search` hits |
-| `aliases` | `{}` | extra query → terms entries, merged over the built-in table |
-| `debug` | `false` | log the listed/hidden split to stderr each turn |
+| `maxSearchResults` | `5` | default number of `search` hits (1–20) |
+| `aliases` | `{}` | extra query → array of terms, merged over the built-in table; the key is matched anywhere in the query (a whole word for Latin keys), and each term is tokenized like normal text |
+| `annotatePrompt` | `true` | when a request clearly matches a hidden skill, add one message to that turn naming the skill and the file to read (once per skill per session) |
+| `debug` | `false` | log the listed/hidden split, and every hint, to stderr |
 
-Arrays replace the default, objects merge over it, and a field with the wrong type falls back to its default with a warning instead of breaking the session.
+Arrays replace the default, objects merge over it, and a field with the wrong type is ignored — with a warning in `/skills doctor` — instead of breaking the session. `alwaysList` is matched case-insensitively and takes plain names, not patterns.
+
+When none of the names in `alwaysList` is installed, the three skills with the shortest descriptions are kept in the prompt anyway, so the model never starts a session blind. `/skills doctor` reports that as `promoted:`.
 
 ### Picking what stays
 
@@ -134,6 +139,7 @@ On a 57-skill machine: 4.8K tokens of skill listing becomes roughly 1.0K, plus a
 ## Compatibility
 
 - Pi `1.7.0` or newer; Node `>=22.19`.
+- `PI_CODING_AGENT_DIR` and `--agent-dir` are both honoured, including a `~` in the path.
 - No runtime dependencies. `typebox`, `@earendil-works/pi-ai`, `@earendil-works/pi-coding-agent` and `@earendil-works/pi-tui` come from the host.
 - Does not touch `/skill:` expansion, frontmatter semantics, or your skill files.
 - Removing it restores the previous prompt: nothing is written outside your config file.
