@@ -1,0 +1,124 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { effectiveAliases } from "./aliases.ts";
+import { writeDefaultConfig } from "./config.ts";
+import { searchSkills } from "./search.ts";
+import { currentCatalog, type RouterState } from "./state.ts";
+
+/** Everything a command needs, injected so the handlers stay testable. */
+export interface CommandDeps {
+	state: RouterState;
+	/** Re-read the config file and rebuild the derived state. */
+	reloadConfig(): void;
+	/** Show text to the user; the daemon may route it to a log. */
+	notify(text: string): void;
+	/** Pi's agent directory, where a new config file goes. */
+	agentDir: string;
+}
+
+const DESCRIPTION_WIDTH = 70;
+
+function truncate(text: string): string {
+	const single = text.replace(/\s+/g, " ").trim();
+	return single.length <= DESCRIPTION_WIDTH ? single : `${single.slice(0, DESCRIPTION_WIDTH - 1)}…`;
+}
+
+/** Every skill, with `*` marking the ones the prompt already lists. */
+export function handleSkillsSummary(deps: CommandDeps): string {
+	const { state } = deps;
+	const catalog = currentCatalog(state);
+	if (!catalog || catalog.all.length === 0) return "No skills are installed in this agent directory.";
+
+	const listedNames = new Set(catalog.listed.map((skill) => skill.name));
+	const header = `${catalog.all.length} skills: ${catalog.listed.length} listed in the prompt, ${catalog.hidden.length} hidden. "*" marks a listed skill.\n/skills search <query> · /skills stats · /skills reload · /skills init`;
+
+	const groups = catalog.groups.map((group) => {
+		const lines = group.skills.map((skill) => {
+			const star = listedNames.has(skill.name) ? "*" : " ";
+			return `${star} ${skill.name} — ${truncate(skill.description)}`;
+		});
+		return `${group.source} (${group.skills.length})\n${lines.join("\n")}`;
+	});
+
+	return [header, ...groups].join("\n\n");
+}
+
+/** Ranked matches for a free-text query, hidden skills included. */
+export function handleSkillsSearch(deps: CommandDeps, query: string): string {
+	const text = query.trim();
+	if (text.length === 0) return "Usage: /skills search <query>";
+	const { state } = deps;
+	const catalog = currentCatalog(state);
+	if (!catalog || catalog.all.length === 0) return "No skills are installed in this agent directory.";
+
+	const hits = searchSkills(catalog.all, text, {
+		max: Math.max(8, state.config.maxSearchResults),
+		aliases: effectiveAliases(state.config.aliases),
+		tagsOf: (skill) => state.tags.get(skill),
+	});
+	if (hits.length === 0) return `No skill matched "${text}". /skills lists every skill name.`;
+
+	return hits.map((hit) => `- ${hit.skill.name} — ${hit.skill.filePath} — ${truncate(hit.skill.description)}`).join("\n");
+}
+
+/** What the router is doing right now. */
+export function handleSkillsStats(deps: CommandDeps): string {
+	const { state } = deps;
+	const catalog = currentCatalog(state);
+	const lines = [
+		`config: ${state.configPath}`,
+		`skills: ${catalog?.all.length ?? state.skills.length} total`,
+		`listed in prompt: ${catalog?.listed.length ?? "?"}`,
+		`hidden behind the skill tool: ${catalog?.hidden.length ?? "?"}`,
+		`listAllBelow: ${state.config.listAllBelow}${catalog?.degenerate ? " (degenerate: everything is listed)" : ""}`,
+	];
+	const loaded = [...state.loaded.entries()].sort(([left], [right]) => left.localeCompare(right));
+	lines.push(
+		loaded.length === 0
+			? "loaded through the skill tool: none yet"
+			: `loaded through the skill tool: ${loaded.map(([name, count]) => `${name}×${count}`).join(", ")}`,
+	);
+	return lines.join("\n");
+}
+
+/** Re-read the config file and report the new split. */
+export function handleSkillsReload(deps: CommandDeps): string {
+	deps.reloadConfig();
+	const catalog = currentCatalog(deps.state);
+	return `Reloaded ${deps.state.configPath}: ${catalog?.listed.length ?? "?"} listed, ${catalog?.hidden.length ?? "?"} hidden.`;
+}
+
+/** Write a commented-by-convention config file, never overwriting one. */
+export function handleSkillsInit(deps: CommandDeps): string {
+	const path = join(deps.agentDir, "skill-router.json");
+	if (existsSync(path)) return `${path} already exists; left untouched. Edit it, then /skills reload.`;
+	writeDefaultConfig(path);
+	return `Wrote ${path}. Edit it, then /skills reload.`;
+}
+
+/** Split `/skills <sub> <rest>` into its parts, defaulting to the summary. */
+export function parseSkillsCommand(args: string): { subcommand: string; rest: string } {
+	const trimmed = args.trim();
+	if (trimmed.length === 0) return { subcommand: "summary", rest: "" };
+	const [head = "", ...rest] = trimmed.split(/\s+/);
+	return { subcommand: head.toLowerCase(), rest: rest.join(" ") };
+}
+
+/** Run one `/skills` invocation and return the text to show. */
+export function runSkillsCommand(deps: CommandDeps, args: string): string {
+	const { subcommand, rest } = parseSkillsCommand(args);
+	switch (subcommand) {
+		case "summary":
+			return handleSkillsSummary(deps);
+		case "search":
+			return handleSkillsSearch(deps, rest);
+		case "stats":
+			return handleSkillsStats(deps);
+		case "reload":
+			return handleSkillsReload(deps);
+		case "init":
+			return handleSkillsInit(deps);
+		default:
+			return `Unknown subcommand "${subcommand}". Try /skills, /skills search <query>, /skills stats, /skills reload, /skills init.`;
+	}
+}

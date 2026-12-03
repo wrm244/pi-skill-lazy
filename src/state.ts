@@ -1,5 +1,5 @@
 import type { Skill } from "@earendil-works/pi-coding-agent";
-import type { Catalog } from "./catalog.ts";
+import { buildCatalog, type Catalog } from "./catalog.ts";
 import type { RouterConfig } from "./config.ts";
 import { TagCache } from "./tags.ts";
 
@@ -19,7 +19,7 @@ export interface RouterState {
 	catalog?: Catalog;
 	/** Lazily read frontmatter tags, cleared on `/skills reload`. */
 	tags: TagCache;
-	/** When a skill was last loaded, as epoch milliseconds. */
+	/** How often each skill was loaded through the `skill` tool. */
 	loaded: Map<string, number>;
 }
 
@@ -28,7 +28,9 @@ export function createState(config: RouterConfig, configPath: string): RouterSta
 	return { config, configPath, skills: [], catalog: undefined, tags: new TagCache(), loaded: new Map() };
 }
 
-/** The catalog for the current skills, rebuilt only when the prompt has not done it yet. */
+/** The catalog for the current skills; built on demand before the first prompt runs. */
 export function currentCatalog(state: RouterState): Catalog | undefined {
-	return state.catalog;
+	if (state.catalog) return state.catalog;
+	if (state.skills.length === 0) return undefined;
+	return buildCatalog(state.skills, state.config);
 }
