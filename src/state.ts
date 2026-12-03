@@ -21,6 +21,8 @@ export interface RouterState {
 	tags: TagCache;
 	/** How often each skill was loaded through the `skill` tool. */
 	loaded: Map<string, number>;
+	/** Why the config file was rejected, so `/skills stats` can show it instead of hiding it. */
+	configError?: string;
 }
 
 /** Build the initial state for one session. */

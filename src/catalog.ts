@@ -21,6 +21,11 @@ export interface Catalog {
 	groups: SkillGroup[];
 	/** True when everything is listed anyway, so no router section is worth printing. */
 	degenerate: boolean;
+	/**
+	 * Set when `alwaysList` matched nothing but skills exist: the shortest skill was promoted
+	 * into the prompt anyway, so the model is never left with zero visible skills.
+	 */
+	forcedListed?: Skill;
 }
 
 function escapeRegExp(text: string): string {
@@ -32,6 +37,12 @@ export function matchesPattern(name: string, pattern: string): boolean {
 	if (pattern.length === 0) return false;
 	const body = pattern.split("*").map(escapeRegExp).join(".*");
 	return new RegExp(`^${body}$`, "i").test(name);
+}
+
+/** Locale-independent ordering, so the same skills always sort the same way. */
+export function byText(left: string, right: string): number {
+	if (left === right) return 0;
+	return left < right ? -1 : 1;
 }
 
 function matchesAny(name: string, patterns: string[]): boolean {
@@ -47,8 +58,8 @@ function groupSkills(skills: Skill[]): SkillGroup[] {
 		else bySource.set(source, [skill]);
 	}
 	return [...bySource.keys()]
-		.sort((a, b) => a.localeCompare(b))
-		.map((source) => ({ source, skills: [...bySource.get(source)!].sort((a, b) => a.name.localeCompare(b.name)) }));
+		.sort(byText)
+		.map((source) => ({ source, skills: [...bySource.get(source)!].sort((a, b) => byText(a.name, b.name)) }));
 }
 
 /**
@@ -71,7 +82,18 @@ export function buildCatalog(skills: Skill[], config: RouterConfig): Catalog {
 		!config.enabled || routable.length === 0 || routable.length <= config.listAllBelow || routable.every(wantsListed);
 
 	const listed = listEverything ? routable : routable.filter(wantsListed);
-	const hidden = listEverything ? [] : routable.filter((skill) => !wantsListed(skill));
+	let hidden = listEverything ? [] : routable.filter((skill) => !wantsListed(skill));
+
+	// Hide everything and the model sees no skill at all; promote one so the prompt never
+	// loses its last entry. The shortest description costs the fewest tokens.
+	let forcedListed: Skill | undefined;
+	if (!listEverything && listed.length === 0 && hidden.length > 0) {
+		forcedListed = [...hidden].sort(
+			(a, b) => a.description.length - b.description.length || byText(a.name, b.name),
+		)[0]!;
+		listed.push(forcedListed);
+		hidden = hidden.filter((skill) => skill !== forcedListed);
+	}
 
 	return {
 		all: routable,
@@ -80,5 +102,6 @@ export function buildCatalog(skills: Skill[], config: RouterConfig): Catalog {
 		byName,
 		groups: groupSkills(routable),
 		degenerate: hidden.length === 0,
+		...(forcedListed ? { forcedListed } : {}),
 	};
 }

@@ -24,7 +24,7 @@ const long = makeSkill("long-skill", `${"very long description ".repeat(20)}`.sl
 function makeState(skills: Skill[] = [xlsx, docx, long]) {
 	const fillers = Array.from({ length: 12 }, (_, index) => makeSkill(`filler-${index}`, "Unrelated helper.", "project"));
 	const all = [...skills, ...fillers];
-	const state = createState({ ...DEFAULT_CONFIG, alwaysList: [] }, "/tmp/skill-router.json");
+	const state = createState({ ...DEFAULT_CONFIG, alwaysList: ["xlsx"] }, "/tmp/skill-router.json");
 	state.skills = all;
 	state.catalog = buildCatalog(all, state.config);
 	return state;
@@ -74,14 +74,14 @@ describe("formatLoadResult", () => {
 describe("executeSkillTool", () => {
 	it("search returns no more hits than maxSearchResults", () => {
 		const state = makeState();
-		const text = executeSkillTool(state, { action: "search", query: "spreadsheet" });
+		const text = executeSkillTool(state, { action: "search", query: "spreadsheet" }).text;
 		expect(text.split("\n").length).toBeLessThanOrEqual(state.config.maxSearchResults);
 		expect(text).toContain("xlsx");
 	});
 
 	it("truncates long descriptions", () => {
 		const state = makeState();
-		const text = executeSkillTool(state, { action: "search", query: "long description" });
+		const text = executeSkillTool(state, { action: "search", query: "long description" }).text;
 		const line = text.split("\n").find((candidate) => candidate.includes("long-skill")) ?? "";
 		const description = line.split(" — ").at(-1) ?? "";
 		expect(description.endsWith("…")).toBe(true);
@@ -90,30 +90,70 @@ describe("executeSkillTool", () => {
 
 	it("list shows the hidden skills that the prompt omits", () => {
 		const state = makeState();
-		expect(state.catalog?.listed ?? []).toHaveLength(0);
-		expect(executeSkillTool(state, { action: "list" })).toContain("- xlsx");
+		expect(state.catalog?.hidden.map((skill) => skill.name)).toContain("docx");
+		const text = executeSkillTool(state, { action: "list" }).text;
+		expect(text).toContain("- docx");
+		expect(text).toContain("- xlsx");
 	});
 
 	it("load locates a hidden skill and counts the call", () => {
 		const state = makeState();
-		const text = executeSkillTool(state, { action: "load", name: "docx" });
+		const text = executeSkillTool(state, { action: "load", name: "docx" }).text;
 		expect(text).toContain(`location="${docx.filePath}"`);
 		expect(state.loaded.get("docx")).toBe(1);
 	});
 
 	it("load miss suggests real names", () => {
 		const state = makeState();
-		expect(executeSkillTool(state, { action: "load", name: "xls" })).toContain("No skill named");
+		expect(executeSkillTool(state, { action: "load", name: "xls" }).text).toContain("No skill named");
 	});
 
 	it("asks for the missing argument", () => {
 		const state = makeState();
-		expect(executeSkillTool(state, { action: "search" })).toContain("Missing query");
-		expect(executeSkillTool(state, { action: "load" })).toContain("Missing name");
+		expect(executeSkillTool(state, { action: "search" }).text).toContain("Missing query");
+		expect(executeSkillTool(state, { action: "load" }).text).toContain("Missing name");
 	});
 
 	it("rejects an unknown action with readable text", () => {
 		const state = makeState();
-		expect(executeSkillTool(state, { action: "delete" as never })).toContain("Unknown action");
+		expect(executeSkillTool(state, { action: "delete" as never }).text).toContain("Unknown action");
+	});
+});
+
+describe("executeSkillTool hardening", () => {
+	it("reports a malformed call as an error result", () => {
+		const state = makeState();
+		expect(executeSkillTool(state, { action: "search" })).toMatchObject({ isError: true });
+		expect(executeSkillTool(state, { action: "load" }).isError).toBe(true);
+		expect(executeSkillTool(state, { action: "delete" as never }).isError).toBe(true);
+	});
+
+	it("reports a query that finds nothing as a normal result", () => {
+		const state = makeState();
+		const result = executeSkillTool(state, { action: "search", query: "zzzz-nothing-matches" });
+		expect(result.isError).toBeUndefined();
+		expect(result.text).toContain("No skill matched");
+	});
+
+	it("caps hits at the requested limit", () => {
+		const state = makeState();
+		const all = executeSkillTool(state, { action: "search", query: "helper", limit: 20 }).text.split("\n");
+		const one = executeSkillTool(state, { action: "search", query: "helper", limit: 1 }).text.split("\n");
+		expect(one).toHaveLength(1);
+		expect(all.length).toBeGreaterThan(1);
+	});
+
+	it("loads a name regardless of case", () => {
+		const state = makeState();
+		expect(executeSkillTool(state, { action: "load", name: "XLSX" }).text).toContain("location=");
+		expect(state.loaded.get("xlsx")).toBe(1);
+	});
+
+	it("escapes quotes in the pointer element", () => {
+		const odd = makeSkill('odd"name', "Odd.", "project");
+		const state = makeState([odd, xlsx, docx]);
+		const text = executeSkillTool(state, { action: "load", name: 'odd"name' }).text;
+		expect(text).toContain("&quot;");
+		expect(text).not.toContain('name="odd"name');
 	});
 });

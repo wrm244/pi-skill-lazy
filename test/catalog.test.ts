@@ -34,8 +34,9 @@ describe("buildCatalog", () => {
 		const catalog = buildCatalog([makeSkill("visible"), makeSkill("secret", "user", { disableModelInvocation: true })], cfg());
 		expect(catalog.all.map((s) => s.name)).toEqual(["visible"]);
 		expect(catalog.byName.has("secret")).toBe(false);
-		expect(catalog.hidden.map((s) => s.name)).toEqual(["visible"]);
-		expect(catalog.degenerate).toBe(false);
+		expect(catalog.hidden).toEqual([]);
+		expect(catalog.forcedListed?.name).toBe("visible");
+		expect(catalog.degenerate).toBe(true);
 	});
 
 	it("keeps names from alwaysList in the prompt", () => {
@@ -56,8 +57,18 @@ describe("buildCatalog", () => {
 	it("lets alwaysHide win over alwaysList", () => {
 		const catalog = buildCatalog([makeSkill("brainstorming"), makeSkill("xlsx")], cfg({ alwaysList: ["brainstorming"], alwaysHide: ["brainstorming"] }));
 		expect(catalog.all.map((s) => s.name)).toEqual(["xlsx"]);
-		expect(catalog.listed).toEqual([]);
-		expect(catalog.hidden.map((s) => s.name)).toEqual(["xlsx"]);
+		expect(catalog.listed.map((s) => s.name)).toEqual(["xlsx"]);
+		expect(catalog.forcedListed?.name).toBe("xlsx");
+		expect(catalog.hidden).toEqual([]);
+	});
+
+	it("keeps the shortest skill listed when alwaysList matches nothing", () => {
+		const long = makeSkill("verbose", "user");
+		long.description = "a much longer description that costs more tokens";
+		const catalog = buildCatalog([makeSkill("tiny"), long], cfg());
+		expect(catalog.listed.map((s) => s.name)).toEqual(["tiny"]);
+		expect(catalog.forcedListed?.name).toBe("tiny");
+		expect(catalog.hidden.map((s) => s.name)).toEqual(["verbose"]);
 	});
 
 	it("lists everything when the plugin is disabled", () => {

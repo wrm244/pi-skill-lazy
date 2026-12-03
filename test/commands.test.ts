@@ -22,11 +22,10 @@ const brainstorming = makeSkill("brainstorming", "Ask questions before building 
 const xlsx = makeSkill("xlsx", "Create and edit spreadsheets.");
 const fillers = Array.from({ length: 12 }, (_, index) => makeSkill(`filler-${index}`, "Unrelated helper.", "project"));
 
-function makeDeps(overrides: { configPath?: string; skills?: Skill[]; agentDir?: string } = {}): CommandDeps & {
+function makeDeps(overrides: { configPath?: string; skills?: Skill[] } = {}): CommandDeps & {
 	setSkills(skills: Skill[]): void;
 } {
 	const configPath = overrides.configPath ?? "/tmp/skill-router.json";
-	const agentDir = overrides.agentDir ?? "/tmp";
 	let state = createState({ ...DEFAULT_CONFIG, alwaysList: ["brainstorming"] }, configPath);
 	state.skills = overrides.skills ?? [brainstorming, xlsx, ...fillers];
 	const deps: CommandDeps = {
@@ -37,8 +36,6 @@ function makeDeps(overrides: { configPath?: string; skills?: Skill[]; agentDir?:
 			state = createState(loadConfig(configPath).config, configPath);
 			state.skills = [brainstorming, xlsx, ...fillers];
 		},
-		notify() {},
-		agentDir,
 	};
 	return Object.assign(deps, {
 		setSkills(skills: Skill[]) {
@@ -86,20 +83,27 @@ describe("/skills", () => {
 	});
 
 	it("writes a config that loads again", () => {
-		const agentDir = mkdtempSync(join(tmpdir(), "skill-router-init-"));
-		const out = runSkillsCommand(makeDeps({ agentDir }), "init");
+		const path = join(mkdtempSync(join(tmpdir(), "skill-router-init-")), "skill-router.json");
+		const out = runSkillsCommand(makeDeps({ configPath: path }), "init");
 		expect(out).toContain("Wrote");
-		const written = loadConfig(join(agentDir, "skill-router.json"));
+		const written = loadConfig(path);
 		expect(written.error).toBeUndefined();
 		expect(written.config.alwaysList).toEqual(DEFAULT_CONFIG.alwaysList);
-		expect(JSON.parse(readFileSync(join(agentDir, "skill-router.json"), "utf8"))._readme).toBeTruthy();
+		expect(JSON.parse(readFileSync(path, "utf8"))._readme).toBeTruthy();
+	});
+
+	it("writes to the configured path even when the agent dir differs", () => {
+		const base = mkdtempSync(join(tmpdir(), "skill-router-override-"));
+		const path = join(base, "custom.json");
+		const out = runSkillsCommand(makeDeps({ configPath: path }), "init");
+		expect(out).toContain(path);
+		expect(loadConfig(path).error).toBeUndefined();
 	});
 
 	it("never overwrites an existing config", () => {
-		const agentDir = mkdtempSync(join(tmpdir(), "skill-router-keep-"));
-		const path = join(agentDir, "skill-router.json");
+		const path = join(mkdtempSync(join(tmpdir(), "skill-router-keep-")), "skill-router.json");
 		writeFileSync(path, '{"enabled":false}', "utf8");
-		const out = runSkillsCommand(makeDeps({ agentDir }), "init");
+		const out = runSkillsCommand(makeDeps({ configPath: path }), "init");
 		expect(out).toContain("already exists");
 		expect(readFileSync(path, "utf8")).toBe('{"enabled":false}');
 	});

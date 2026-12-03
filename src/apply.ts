@@ -13,21 +13,35 @@ export interface PromptOptions {
  * Replace the prompt's skill list with the always-listed ones and describe the rest.
  *
  * Mutates `options` in place, which is how `before_agent_start` hands changes back. Returns
- * `undefined` when it stays out of the way (disabled, or nothing would be hidden), so callers
- * can tell "routed" from "no-op". Calling it twice with the same options is safe and changes
- * nothing the second time.
+ * `undefined` only when routing is switched off, so callers can tell "routed" from "no-op".
+ * Calling it twice with the same options is safe: the second call reuses the catalog and
+ * writes the same values.
  */
 export function applyRouting(state: RouterState, options: PromptOptions): Catalog | undefined {
-	const skills = options.skills ?? [];
-	if (state.catalog && skills === state.catalog.listed) return state.catalog;
+	if (!state.config.enabled) {
+		state.skills = options.skills ?? [];
+		state.catalog = buildCatalog(state.skills, state.config);
+		return undefined;
+	}
 
-	state.skills = skills;
-	const catalog = buildCatalog(skills, state.config);
-	state.catalog = catalog;
+	const incoming = options.skills ?? [];
+	const previous = state.catalog;
+	// The host hands over a fresh array every turn, so this only hits when the caller already
+	// passed us our own output — then the partition is still valid and recomputing it would
+	// wrongly report "nothing hidden" for an already filtered list.
+	const reused = previous !== undefined && incoming === previous.listed;
+	const catalog = reused ? previous : buildCatalog(incoming, state.config);
+	if (!reused) {
+		state.skills = incoming;
+		state.catalog = catalog;
+	}
 
-	if (!state.config.enabled || catalog.degenerate) return undefined;
-
+	// `alwaysHide` must win even when nothing is left to hide behind the tool, so the listed
+	// set is assigned unconditionally here.
 	options.skills = catalog.listed;
-	options.sections = { ...(options.sections ?? {}), [SECTION_NAME]: renderSkillSection(catalog.hidden) };
+	const sections = { ...(options.sections ?? {}) };
+	if (catalog.hidden.length > 0) sections[SECTION_NAME] = renderSkillSection(catalog.hidden);
+	else delete sections[SECTION_NAME];
+	options.sections = sections;
 	return catalog;
 }

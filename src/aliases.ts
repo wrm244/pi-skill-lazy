@@ -160,13 +160,31 @@ export const BUILTIN_ALIASES: Record<string, string[]> = {
  * Aliases never replace the original text: the raw tokens stay, so an exact skill name
  * match keeps working. Both `BUILTIN_ALIASES` and a user's `aliases` go through here.
  */
+const HAN = /\p{Script=Han}/u;
+
+function escapeRegExp(text: string): string {
+	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Does this query contain the alias key?
+ *
+ * Han keys stay substring matches, which is what makes "把这个表格转成图片" work without
+ * tokenizing Chinese words. Latin keys have to sit on word boundaries: plain substring
+ * matching made "latest" fire the `test` alias and "guide" fire `ui`.
+ */
+function matchesKey(query: string, key: string): boolean {
+	const lowered = key.toLowerCase();
+	if (HAN.test(lowered)) return query.includes(lowered);
+	return new RegExp(`(^|[^a-z0-9])${escapeRegExp(lowered)}([^a-z0-9]|$)`, "i").test(query);
+}
+
 export function expandQuery(query: string, aliases: Record<string, string[]>): ExpandedQuery {
 	const tokens = tokenize(query);
 	const seen = new Set(tokens);
-	const haystack = query.toLowerCase();
 
 	for (const [key, words] of Object.entries(aliases)) {
-		if (key.length === 0 || !haystack.includes(key.toLowerCase())) continue;
+		if (key.length === 0 || !matchesKey(query, key)) continue;
 		for (const word of words) {
 			const token = word.toLowerCase();
 			if (token.length === 0 || seen.has(token)) continue;

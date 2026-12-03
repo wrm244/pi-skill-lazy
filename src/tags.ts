@@ -20,7 +20,9 @@ function stripQuotes(value: string): string {
 }
 
 function inlineItems(value: string): string[] {
-	const inner = value.trim().replace(/^\[/, "").replace(/\]$/, "");
+	const withoutComment = value.replace(/\s+#.*$/, "").trim();
+	const bracketed = /^\[(.*)\]$/.exec(withoutComment);
+	const inner = bracketed ? bracketed[1]! : withoutComment;
 	return inner.split(",").map(stripQuotes);
 }
 
@@ -60,13 +62,14 @@ export function parseTagsFromFrontmatter(text: string): string[] {
 			push(value);
 			continue;
 		}
-		// `tags:` followed by a deeper-indented `- item` list
+		// `tags:` followed by a `- item` list; YAML allows the items at the key's own indent
+		// (`tags:\n- a`) as well as deeper, so anything less indented ends the block.
 		for (let cursor = index + 1; cursor < lines.length; cursor++) {
 			const line = lines[cursor]!;
 			if (line.trim().length === 0) continue;
 			const lineIndent = line.length - line.trimStart().length;
 			const item = /^\s*-\s+(.*)$/.exec(line);
-			if (!item || lineIndent <= indent) break;
+			if (!item || lineIndent < indent) break;
 			push(item[1]!);
 		}
 	}

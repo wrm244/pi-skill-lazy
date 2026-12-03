@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { effectiveAliases } from "./aliases.ts";
+import { byText } from "./catalog.ts";
 import { writeDefaultConfig } from "./config.ts";
 import { searchSkills } from "./search.ts";
 import { currentCatalog, type RouterState } from "./state.ts";
@@ -10,10 +10,6 @@ export interface CommandDeps {
 	state: RouterState;
 	/** Re-read the config file and rebuild the derived state. */
 	reloadConfig(): void;
-	/** Show text to the user; the daemon may route it to a log. */
-	notify(text: string): void;
-	/** Pi's agent directory, where a new config file goes. */
-	agentDir: string;
 }
 
 const DESCRIPTION_WIDTH = 70;
@@ -52,7 +48,7 @@ export function handleSkillsSearch(deps: CommandDeps, query: string): string {
 	if (!catalog || catalog.all.length === 0) return "No skills are installed in this agent directory.";
 
 	const hits = searchSkills(catalog.all, text, {
-		max: Math.max(8, state.config.maxSearchResults),
+		max: Math.min(20, Math.max(1, state.config.maxSearchResults)),
 		aliases: effectiveAliases(state.config.aliases),
 		tagsOf: (skill) => state.tags.get(skill),
 	});
@@ -66,13 +62,13 @@ export function handleSkillsStats(deps: CommandDeps): string {
 	const { state } = deps;
 	const catalog = currentCatalog(state);
 	const lines = [
-		`config: ${state.configPath}`,
+		`config: ${state.configPath}${state.configError ? ` (rejected: ${state.configError})` : ""}`,
 		`skills: ${catalog?.all.length ?? state.skills.length} total`,
 		`listed in prompt: ${catalog?.listed.length ?? "?"}`,
 		`hidden behind the skill tool: ${catalog?.hidden.length ?? "?"}`,
 		`listAllBelow: ${state.config.listAllBelow}${catalog?.degenerate ? " (degenerate: everything is listed)" : ""}`,
 	];
-	const loaded = [...state.loaded.entries()].sort(([left], [right]) => left.localeCompare(right));
+	const loaded = [...state.loaded.entries()].sort(([left], [right]) => byText(left, right));
 	lines.push(
 		loaded.length === 0
 			? "loaded through the skill tool: none yet"
@@ -90,7 +86,8 @@ export function handleSkillsReload(deps: CommandDeps): string {
 
 /** Write a commented-by-convention config file, never overwriting one. */
 export function handleSkillsInit(deps: CommandDeps): string {
-	const path = join(deps.agentDir, "skill-router.json");
+	// The path the session actually reads from, so `PI_SKILL_ROUTER_CONFIG` is honoured too.
+	const path = deps.state.configPath;
 	if (existsSync(path)) return `${path} already exists; left untouched. Edit it, then /skills reload.`;
 	writeDefaultConfig(path);
 	return `Wrote ${path}. Edit it, then /skills reload.`;

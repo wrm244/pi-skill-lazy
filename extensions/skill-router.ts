@@ -21,6 +21,8 @@ function agentDir(): string {
 
 export default function skillRouter(pi: ExtensionAPI): void {
 	let state: RouterState | undefined;
+	/** Warn once per session that the always-listed names matched nothing. */
+	let forcedWarned = false;
 	const configPath = resolveConfigPath(agentDir());
 
 	const ensure = (warn?: (message: string) => void): RouterState => {
@@ -28,6 +30,7 @@ export default function skillRouter(pi: ExtensionAPI): void {
 		const { config, error } = loadConfig(configPath);
 		if (error && warn) warn(error);
 		state = createState(config, configPath);
+		if (error) state.configError = error;
 		return state;
 	};
 
@@ -35,22 +38,30 @@ export default function skillRouter(pi: ExtensionAPI): void {
 		name: "skill",
 		label: "Skill Router",
 		description: "Find and locate installed skills that are not listed in the system prompt.",
-		promptSnippet: "skill — search, list, or locate an installed skill that is not listed above",
+		promptSnippet: "skill — search, list, or locate an installed skill that is not listed in this prompt",
 		promptGuidelines: [
-			'Call the skill tool with action "search" when a task might match an unlisted skill (spreadsheets, documents, PDFs, diagrams, dart/flutter helpers).',
+			'Call the skill tool with action "search" when a task might match a skill that is not listed in this prompt.',
+			'Use action "list" when you do not know what to search for and want every installed skill name.',
 			'Never guess a skill\'s contents from its name: use action "load", then read the returned file.',
 		],
 		parameters: skillToolParameters,
 		async execute(_toolCallId, params) {
-			// TypeBox's Static cannot read the pi-ai enum schema, so the action arrives as unknown.
-			const text = executeSkillTool(ensure(), params as SkillToolParams);
-			return { content: [{ type: "text" as const, text }], details: { text } };
+			// The host validates arguments against the schema before this runs, so the cast only
+			// restores the literal types TypeBox's Static cannot read from the pi-ai enum.
+			const result = executeSkillTool(ensure(), params as SkillToolParams);
+			return {
+				content: [{ type: "text" as const, text: result.text }],
+				details: { text: result.text },
+				...(result.isError ? { isError: true } : {}),
+			};
 		},
 	});
 	pi.registerEntryRenderer<{ text: string }>(ENTRY_TYPE, (entry, { expanded }, theme) => {
-		const data = entry.data as { text: string };
-		const box = new Box(1, 1, (text) => theme.bg("customMessageBg", text));
-		box.addChild(new Text(data.text));
+		// Session files outlive code: an entry from an older version may lack `text`.
+		const data = entry.data as { text?: unknown } | undefined;
+		const text = typeof data?.text === "string" ? data.text : "No skill list available.";
+		const box = new Box(1, 1, (fill) => theme.bg("customMessageBg", fill));
+		box.addChild(new Text(text));
 		if (expanded) box.addChild(new Text(theme.fg("dim", "Tip: /skills search <query> narrows this list.")));
 		return box;
 	});
@@ -69,11 +80,11 @@ export default function skillRouter(pi: ExtensionAPI): void {
 					const { config, error } = loadConfig(configPath);
 					if (error) ctx.ui.notify(`skill-router: ${error}`, "warning");
 					current.config = config;
+					current.configError = error;
 					current.catalog = undefined;
 					current.tags.clear();
+					forcedWarned = false;
 				},
-				notify: (text) => ctx.ui.notify(text, "info"),
-				agentDir: agentDir(),
 			};
 			const text = runSkillsCommand(deps, args);
 			if (ctx.hasUI) pi.appendEntry(ENTRY_TYPE, { text });
@@ -84,18 +95,25 @@ export default function skillRouter(pi: ExtensionAPI): void {
 	pi.on("session_start", (_event, ctx) => {
 		// A new session may have a new config file; drop everything derived from the old one.
 		state = undefined;
+		forcedWarned = false;
 		ensure((message) => ctx.ui.notify(`skill-router: ${message}`, "warning"));
 	});
 
-	pi.on("before_agent_start", (event, _ctx) => {
-		const current = ensure();
-		if (current.config.debug) {
-			const catalog = applyRouting(current, event.systemPromptOptions);
-			process.stderr.write(
-				`[skill-router] listed=${catalog?.listed.length ?? "?"} hidden=${catalog?.hidden.length ?? "?"}\n`,
+	pi.on("before_agent_start", (event, ctx) => {
+		const current = ensure((message) => ctx.ui.notify(`skill-router: ${message}`, "warning"));
+		const catalog = applyRouting(current, event.systemPromptOptions);
+
+		if (catalog?.forcedListed && !forcedWarned) {
+			forcedWarned = true;
+			ctx.ui.notify(
+				`skill-router: none of alwaysList is installed; kept "${catalog.forcedListed.name}" in the prompt so the model still sees a skill.`,
+				"warning",
 			);
-			return;
 		}
-		applyRouting(current, event.systemPromptOptions);
+		if (current.config.debug) {
+			process.stderr.write(
+				`[skill-router] listed=${catalog?.listed.length ?? "disabled"} hidden=${catalog?.hidden.length ?? "disabled"}\n`,
+			);
+		}
 	});
 }

@@ -1,5 +1,6 @@
 import type { Skill } from "@earendil-works/pi-coding-agent";
 import { expandQuery, type ExpandedQuery } from "./aliases.ts";
+import { byText } from "./catalog.ts";
 import { tokenize } from "./tokenize.ts";
 
 /** Everything the ranker needs beyond the skills themselves. */
@@ -116,8 +117,6 @@ export function searchSkills(skills: Skill[], query: string, opts: SearchOptions
 	};
 
 	const expanded = expandQuery(trimmed, opts.aliases);
-	if (expanded.tokens.length === 0) return [];
-
 	const df = documentFrequencies(skills, tagsOf);
 	const idf = new Map<string, number>();
 	for (const token of expanded.tokens) idf.set(token, Math.log(1 + skills.length / Math.max(1, df.get(token) ?? 0)));
@@ -127,24 +126,19 @@ export function searchSkills(skills: Skill[], query: string, opts: SearchOptions
 		.filter((hit) => hit.score > 0);
 
 	if (hits.length === 0) {
+		// Nothing scored — including queries the tokenizer threw away entirely, such as a
+		// single Han character or pure punctuation. Fall back to name distance from the raw
+		// query so a typo (or a one-character query) still lands somewhere sensible.
 		const needle = trimmed.toLowerCase();
 		hits = skills
 			.map((skill) => ({ skill, score: editDistance(needle, skill.name.toLowerCase()) }))
 			.filter((hit) => hit.score <= 2)
-			.sort((a, b) => a.score - b.score || a.skill.name.localeCompare(b.skill.name))
+			.sort((a, b) => a.score - b.score || byText(a.skill.name, b.skill.name))
 			.map((hit) => ({ skill: hit.skill, score: 0 }));
 		return hits.slice(0, opts.max);
 	}
 
 	return hits
-		.sort((a, b) => b.score - a.score || a.skill.name.localeCompare(b.skill.name))
+		.sort((a, b) => b.score - a.score || byText(a.skill.name, b.skill.name))
 		.slice(0, opts.max);
 }
-
-function expand(query: string, aliases: Record<string, string[]>) {
-	// Kept local to avoid a cycle: aliases imports the tokenizer, search imports both.
-	return expandQueryRef(query, aliases);
-}
-
-// Assigned below so the module graph stays acyclic at type level.
-import { expandQuery as expandQueryRef } from "./aliases.ts";

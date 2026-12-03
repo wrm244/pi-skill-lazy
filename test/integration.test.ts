@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { formatSkillsForPrompt } from "@earendil-works/pi-coding-agent";
 import type { Skill } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
 import { applyRouting } from "../src/apply.ts";
@@ -84,6 +85,31 @@ describe("applyRouting", () => {
 		expect(vi.mocked(fs.readFileSync)).not.toHaveBeenCalled();
 		expect(vi.mocked(fs.openSync)).not.toHaveBeenCalled();
 		expect(vi.mocked(fs.statSync)).not.toHaveBeenCalled();
+	});
+
+	it("still honours alwaysHide when nothing else would be hidden", () => {
+		const skills = [makeSkill("xlsx"), makeSkill("a"), makeSkill("b")];
+		const event = makeEvent(skills);
+		applyRouting(stateWith({ alwaysList: [], alwaysHide: ["xlsx"] }), event.systemPromptOptions);
+		expect((event.systemPromptOptions.skills as Skill[]).map((skill) => skill.name)).toEqual(["a", "b"]);
+	});
+
+	it("promotes one skill when alwaysList matches nothing installed", () => {
+		const skills = Array.from({ length: 20 }, (_, index) => makeSkill(`filler-${index}`));
+		const event = makeEvent(skills);
+		const catalog = applyRouting(stateWith({ alwaysList: [], alwaysListPatterns: [] }), event.systemPromptOptions);
+		expect(catalog?.listed).toHaveLength(1);
+		expect(catalog?.forcedListed).toBeDefined();
+		const sections = event.systemPromptOptions.sections as Record<string, string>;
+		expect(sections["skill_router"]).toContain("19 skills are installed but not listed here");
+	});
+
+	it("leaves the host's own prompt formatter with only the routed skills", () => {
+		const event = makeEvent(makeSkills());
+		applyRouting(stateWith(), event.systemPromptOptions);
+		const prompt = formatSkillsForPrompt(event.systemPromptOptions.skills as Skill[]);
+		for (const name of ALWAYS) expect(prompt).toContain(`<name>${name}</name>`);
+		expect(prompt).not.toContain("filler-0");
 	});
 
 	it("leaves the options untouched when disabled", () => {

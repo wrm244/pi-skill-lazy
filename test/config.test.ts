@@ -71,3 +71,27 @@ describe("config", () => {
 		expect(resolveConfigPath("/some/agent/dir")).toBe(path);
 	});
 });
+
+describe("loadConfig hardening", () => {
+	it("reads a file that starts with a BOM", () => {
+		const path = configFile('\uFEFF{"maxSearchResults": 3}');
+		const { config, error } = loadConfig(path);
+		expect(error).toBeUndefined();
+		expect(config.maxSearchResults).toBe(3);
+	});
+
+	it("rejects a zero or fractional maxSearchResults", () => {
+		expect(mergeConfig({ maxSearchResults: 0 }, []).maxSearchResults).toBe(DEFAULT_CONFIG.maxSearchResults);
+		expect(mergeConfig({ maxSearchResults: 2.5 }, []).maxSearchResults).toBe(DEFAULT_CONFIG.maxSearchResults);
+	});
+
+	it("names every rejected field", () => {
+		const warnings: string[] = [];
+		mergeConfig({ maxSearchResults: 0, listAllBelow: -1, enabled: "yes" }, warnings);
+		expect(warnings).toEqual([
+			"enabled must be a boolean",
+			"listAllBelow must be an integer of at least 0",
+			"maxSearchResults must be an integer of at least 1",
+		]);
+	});
+});

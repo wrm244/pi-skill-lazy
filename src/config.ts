@@ -81,11 +81,11 @@ export function mergeConfig(user: unknown, warnings: string[] = []): RouterConfi
 		if (isStringArray(value)) merged[key] = value;
 		else warnings.push(`${key} must be an array of strings`);
 	};
-	const takeNumber = (key: "listAllBelow" | "maxSearchResults") => {
+	const takeNumber = (key: "listAllBelow" | "maxSearchResults", minimum: number) => {
 		const value = source[key];
 		if (value === undefined) return;
-		if (typeof value === "number" && Number.isFinite(value) && value >= 0) merged[key] = value;
-		else warnings.push(`${key} must be a non-negative number`);
+		if (typeof value === "number" && Number.isInteger(value) && value >= minimum) merged[key] = value;
+		else warnings.push(`${key} must be an integer of at least ${minimum}`);
 	};
 
 	takeBoolean("enabled");
@@ -93,8 +93,8 @@ export function mergeConfig(user: unknown, warnings: string[] = []): RouterConfi
 	takeStrings("alwaysList");
 	takeStrings("alwaysListPatterns");
 	takeStrings("alwaysHide");
-	takeNumber("listAllBelow");
-	takeNumber("maxSearchResults");
+	takeNumber("listAllBelow", 0);
+	takeNumber("maxSearchResults", 1);
 
 	if (source["aliases"] !== undefined) {
 		if (isAliasMap(source["aliases"])) {
@@ -116,7 +116,8 @@ export function loadConfig(path: string): { config: RouterConfig; error?: string
 
 	let parsed: unknown;
 	try {
-		parsed = JSON.parse(readFileSync(path, "utf8"));
+		// A BOM is legal in a text file and fatal for JSON.parse, so drop it first.
+		parsed = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
 	} catch (error) {
 		return { config: mergeConfig(undefined), error: `${path}: ${(error as Error).message}` };
 	}

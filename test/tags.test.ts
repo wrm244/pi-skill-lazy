@@ -70,3 +70,21 @@ describe("TagCache", () => {
 		expect(cache.get(skill)).toEqual(["two"]);
 	});
 });
+
+describe("parseTagsFromFrontmatter edge cases", () => {
+	it("accepts a list at the key's own indent", () => {
+		expect(parseTagsFromFrontmatter("---\ntags:\n- alpha\n- beta\n---\nbody")).toEqual(["alpha", "beta"]);
+	});
+
+	it("ignores a trailing comment after an inline list", () => {
+		expect(parseTagsFromFrontmatter("---\ntags: [a, b] # note\n---\nbody")).toEqual(["a", "b"]);
+	});
+
+	it("still reads tags nested under metadata", () => {
+		expect(parseTagsFromFrontmatter("---\nmetadata:\n  keywords: [x]\n---\nbody")).toEqual(["x"]);
+	});
+
+	it("returns nothing without frontmatter", () => {
+		expect(parseTagsFromFrontmatter("# just a heading\ntags: [a]")).toEqual([]);
+	});
+});

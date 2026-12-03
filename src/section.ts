@@ -1,4 +1,5 @@
 import type { Skill } from "@earendil-works/pi-coding-agent";
+import { byText } from "./catalog.ts";
 
 /** Name of the extra prompt section describing the hidden skills. */
 export const SECTION_NAME = "skill_router";
@@ -17,7 +18,7 @@ function sanitize(text: string): string {
  * the section keeps a near-constant size no matter how many skills are installed.
  */
 export function renderSkillSection(hidden: Skill[], sampleSize = DEFAULT_SAMPLE_SIZE): string {
-	const names = hidden.map((skill) => skill.name).sort((a, b) => a.localeCompare(b));
+	const names = hidden.map((skill) => skill.name).sort(byText);
 	const sample = names.slice(0, Math.max(0, sampleSize)).map(sanitize);
 	const rest = names.length - sample.length;
 	const listed = rest > 0 ? `${sample.join(", ")}, … (+${rest} more)` : sample.join(", ");
