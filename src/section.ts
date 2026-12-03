@@ -29,3 +29,19 @@ export function renderSkillSection(hidden: Skill[], sampleSize = DEFAULT_SAMPLE_
 		`skill({action:"list"}) shows all, skill({action:"load", name}) returns the path to read.`
 	);
 }
+/**
+ * One-line banner shown in the transcript when a session starts, so the host's `[Skills]`
+ * panel is not the only thing a person sees: it says how many skills the prompt kept and
+ * where the rest went.
+ */
+export function renderStartupNotice(listed: number, hidden: number): string {
+	const total = listed + hidden;
+	if (hidden === 0) {
+		return `[skill-lazy] all ${total} skills are listed in the prompt; nothing is routed through the skill tool.`;
+	}
+	const stay = listed === 1 ? "1 skill stays" : `${listed} skills stay`;
+	return (
+		`[skill-lazy] ${stay} in the prompt; the other ${hidden} of ${total} are behind the skill tool. ` +
+		`/skills lists all, /skills search <query> finds one.`
+	);
+}

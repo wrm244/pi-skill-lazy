@@ -48,6 +48,17 @@ The tool itself:
 
 Search is bilingual out of the box. A Chinese query is tokenized into 2-grams, mapped to English terms through a built-in alias table (`表格 → spreadsheet xlsx`, `幻灯片 → slide presentation pptx`, `调试 → debug`), and scored against skill names, tags and descriptions. `~/.pi/agent/skill-lazy.json` extends the table with your own aliases.
 
+## Startup banner
+
+Pi's own `[Skills]` panel lists everything in the agent directory, so it cannot say which skills the prompt kept. The plugin therefore posts one line above the first answer:
+
+```
+[skill-lazy] 5 skills stay in the prompt; the other 52 of 57 are behind the skill tool.
+/skills lists all, /skills search <query> finds one.
+```
+
+It appears once per session, in the transcript, and costs no prompt tokens — the model never sees it.
+
 ## Chat window
 
 You do not need the model to find a skill for you:

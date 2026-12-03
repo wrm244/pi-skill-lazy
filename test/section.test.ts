@@ -1,6 +1,6 @@
 import type { Skill } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
-import { renderSkillSection, SECTION_NAME } from "../src/section.ts";
+import { renderSkillSection, renderStartupNotice, SECTION_NAME } from "../src/section.ts";
 
 function makeSkill(name: string): Skill {
 	return {
@@ -42,5 +42,21 @@ describe("renderSkillSection", () => {
 
 	it("exports the section name the prompt tag uses", () => {
 		expect(SECTION_NAME).toBe("skill_lazy");
+	});
+
+	it("names the plugin and the counts in the startup banner", () => {
+		const notice = renderStartupNotice(5, 52);
+
+		expect(notice).toContain("[skill-lazy]");
+		expect(notice).toContain("5 skills stay");
+		expect(notice).toContain("the other 52 of 57");
+		expect(notice).toContain("/skills search");
+	});
+
+	it("says nothing is routed when every skill is listed", () => {
+		const notice = renderStartupNotice(3, 0);
+
+		expect(notice).toContain("all 3 skills are listed");
+		expect(notice).not.toContain("are behind the skill tool");
 	});
 });

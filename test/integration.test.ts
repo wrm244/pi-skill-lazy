@@ -118,4 +118,13 @@ describe("applyRouting", () => {
 		applyRouting(stateWith({ enabled: false }), event.systemPromptOptions);
 		expect(JSON.stringify(event)).toBe(before);
 	});
+
+	it("reuses the partition when the same skills arrive in a fresh array", () => {
+		const skills = ["alpha", "bravo", "charlie"].map(makeSkill);
+		const state = createState({ ...DEFAULT_CONFIG, alwaysList: ["alpha"], listAllBelow: 1 }, "/tmp/config.json");
+		const first = applyRouting(state, { skills: [...skills], sections: {} });
+		const second = applyRouting(state, { skills: [...skills], sections: {} });
+
+		expect(second).toBe(first);
+	});
 });

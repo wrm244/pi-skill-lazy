@@ -5,11 +5,15 @@ import { Box, Text } from "@earendil-works/pi-tui";
 import { applyRouting } from "../src/apply.ts";
 import { runSkillsCommand, type CommandDeps } from "../src/commands.ts";
 import { loadConfig, resolveConfigPath } from "../src/config.ts";
+import { renderStartupNotice } from "../src/section.ts";
 import { createState, type RouterState } from "../src/state.ts";
 import { executeSkillTool, skillToolParameters, type SkillToolParams } from "../src/tool.ts";
 
 /** Custom entry type for the `/skills` listing, rendered in the transcript. */
 const ENTRY_TYPE = "skill-lazy-list";
+
+/** Custom entry type for the one-line banner that says where the hidden skills went. */
+const STARTUP_TYPE = "skill-lazy-startup";
 
 const SUBCOMMANDS = ["search", "stats", "reload", "init"];
 
@@ -23,6 +27,8 @@ export default function skillRouter(pi: ExtensionAPI): void {
 	let state: RouterState | undefined;
 	/** Warn once per session that the always-listed names matched nothing. */
 	let forcedWarned = false;
+	/** The startup banner is posted once per session, after the first catalog exists. */
+	let startupShown = false;
 	const configPath = resolveConfigPath(agentDir());
 
 	const ensure = (warn?: (message: string) => void): RouterState => {
@@ -66,6 +72,13 @@ export default function skillRouter(pi: ExtensionAPI): void {
 		return box;
 	});
 
+	pi.registerEntryRenderer<{ text: string }>(STARTUP_TYPE, (entry, _options, theme) => {
+		const data = entry.data as { text?: unknown } | undefined;
+		const text = typeof data?.text === "string" ? data.text : "[skill-lazy] routing is active.";
+		const body = text.startsWith("[skill-lazy] ") ? text.slice("[skill-lazy] ".length) : text;
+		return new Text(`${theme.fg("mdHeading", "[skill-lazy]")} ${theme.fg("dim", body)}`);
+	});
+
 	pi.registerCommand("skills", {
 		description: "List every skill, search them, show router stats, reload or write the config",
 		getArgumentCompletions: (prefix) =>
@@ -96,6 +109,7 @@ export default function skillRouter(pi: ExtensionAPI): void {
 		// A new session may have a new config file; drop everything derived from the old one.
 		state = undefined;
 		forcedWarned = false;
+		startupShown = false;
 		ensure((message) => ctx.ui.notify(`skill-lazy: ${message}`, "warning"));
 	});
 
@@ -103,6 +117,12 @@ export default function skillRouter(pi: ExtensionAPI): void {
 		const current = ensure((message) => ctx.ui.notify(`skill-lazy: ${message}`, "warning"));
 		const catalog = applyRouting(current, event.systemPromptOptions);
 
+		if (catalog && ctx.hasUI && !startupShown) {
+			startupShown = true;
+			pi.appendEntry(STARTUP_TYPE, {
+				text: renderStartupNotice(catalog.listed.length, catalog.hidden.length),
+			});
+		}
 		if (catalog?.forcedListed && !forcedWarned) {
 			forcedWarned = true;
 			ctx.ui.notify(

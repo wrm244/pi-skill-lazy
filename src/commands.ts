@@ -26,7 +26,7 @@ export function handleSkillsSummary(deps: CommandDeps): string {
 	if (!catalog || catalog.all.length === 0) return "No skills are installed in this agent directory.";
 
 	const listedNames = new Set(catalog.listed.map((skill) => skill.name));
-	const header = `${catalog.all.length} skills: ${catalog.listed.length} listed in the prompt, ${catalog.hidden.length} hidden. "*" marks a listed skill.\n/skills search <query> · /skills stats · /skills reload · /skills init`;
+	const header = `${catalog.all.length} skills: ${catalog.listed.length} listed in the prompt, ${catalog.hidden.length} hidden by skill-lazy. "*" marks a listed skill.\n/skills search <query> · /skills stats · /skills reload · /skills init`;
 
 	const groups = catalog.groups.map((group) => {
 		const lines = group.skills.map((skill) => {

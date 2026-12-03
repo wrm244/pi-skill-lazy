@@ -3,6 +3,19 @@ import { buildCatalog, type Catalog } from "./catalog.ts";
 import { renderSkillSection, SECTION_NAME } from "./section.ts";
 import type { RouterState } from "./state.ts";
 
+/**
+ * Whether two skill lists hold the same skills in the same order. The host rebuilds its list
+ * each turn, so this lets the partition survive without re-sorting every prompt.
+ */
+function sameSkillNames(left: Skill[], right: Skill[]): boolean {
+	if (left === right) return true;
+	if (left.length !== right.length) return false;
+	for (let index = 0; index < left.length; index++) {
+		if (left[index] !== right[index] && left[index]?.name !== right[index]?.name) return false;
+	}
+	return true;
+}
+
 /** The parts of the host's prompt options this plugin reads and rewrites. */
 export interface PromptOptions {
 	skills?: Skill[];
@@ -29,7 +42,8 @@ export function applyRouting(state: RouterState, options: PromptOptions): Catalo
 	// The host hands over a fresh array every turn, so this only hits when the caller already
 	// passed us our own output — then the partition is still valid and recomputing it would
 	// wrongly report "nothing hidden" for an already filtered list.
-	const reused = previous !== undefined && incoming === previous.listed;
+	const reused =
+		previous !== undefined && (incoming === previous.listed || sameSkillNames(incoming, state.skills));
 	const catalog = reused ? previous : buildCatalog(incoming, state.config);
 	if (!reused) {
 		state.skills = incoming;
