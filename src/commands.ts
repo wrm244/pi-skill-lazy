@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { effectiveAliases } from "./aliases.ts";
 import { byText } from "./catalog.ts";
 import { writeDefaultConfig } from "./config.ts";
+import { renderDoctor } from "./doctor.ts";
 import { searchSkills } from "./search.ts";
 import { currentCatalog, type RouterState } from "./state.ts";
 
@@ -26,7 +27,7 @@ export function handleSkillsSummary(deps: CommandDeps): string {
 	if (!catalog || catalog.all.length === 0) return "No skills are installed in this agent directory.";
 
 	const listedNames = new Set(catalog.listed.map((skill) => skill.name));
-	const header = `${catalog.all.length} skills: ${catalog.listed.length} listed in the prompt, ${catalog.hidden.length} hidden by skill-lazy. "*" marks a listed skill.\n/skills search <query> · /skills stats · /skills reload · /skills init`;
+	const header = `${catalog.all.length} skills: ${catalog.listed.length} listed in the prompt, ${catalog.hidden.length} hidden by skill-lazy. "*" marks a listed skill.\n/skills search <query> · /skills stats · /skills doctor · /skills reload · /skills init`;
 
 	const groups = catalog.groups.map((group) => {
 		const lines = group.skills.map((skill) => {
@@ -115,7 +116,9 @@ export function runSkillsCommand(deps: CommandDeps, args: string): string {
 			return handleSkillsReload(deps);
 		case "init":
 			return handleSkillsInit(deps);
+		case "doctor":
+			return renderDoctor(deps.state);
 		default:
-			return `Unknown subcommand "${subcommand}". Try /skills, /skills search <query>, /skills stats, /skills reload, /skills init.`;
+			return `Unknown subcommand "${subcommand}". Try /skills, /skills search <query>, /skills stats, /skills doctor, /skills reload, /skills init.`;
 	}
 }

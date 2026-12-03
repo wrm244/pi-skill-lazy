@@ -68,8 +68,24 @@ You do not need the model to find a skill for you:
 /skills                     every skill, `*` marks the ones in the prompt
 /skills search 表格         ranked matches, hidden skills included
 /skills stats               what is listed, what is hidden, what was loaded
+/skills doctor              version, config, split, prompt cost, whether an update exists
 /skills reload              re-read the config file
 /skills init                write a starter config file
+```
+
+`/skills doctor` is the one to reach for when something looks off — the banner does not appear, the counts are not what you expect, or an update went to the wrong version:
+
+```
+pi-skill-lazy doctor
+plugin: 0.3.0
+config: /Users/you/.pi/agent/skill-lazy.json (missing, built-in defaults in use)
+enabled: yes
+skills: 57 installed
+listed in prompt: 5
+hidden behind the skill tool: 52
+prompt section: 594 chars (about 149 tokens)
+routing: active
+published: 0.3.0 (up to date)
 ```
 
 `/skill:name` keeps working for hidden skills — the host resolves skill commands against the installed set, not against the prompt.

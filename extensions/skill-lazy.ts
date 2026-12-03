@@ -3,10 +3,12 @@ import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Box, Text } from "@earendil-works/pi-tui";
 import { applyRouting } from "../src/apply.ts";
-import { runSkillsCommand, type CommandDeps } from "../src/commands.ts";
+import { parseSkillsCommand, runSkillsCommand, type CommandDeps } from "../src/commands.ts";
 import { loadConfig, resolveConfigPath } from "../src/config.ts";
+import { readPluginVersion, versionLine } from "../src/doctor.ts";
+import { fetchLatestVersion } from "../src/latest.ts";
 import { renderStartupNotice } from "../src/section.ts";
-import { createState, type RouterState } from "../src/state.ts";
+import { createState, seedSkills, type RouterState } from "../src/state.ts";
 import { executeSkillTool, skillToolParameters, type SkillToolParams } from "../src/tool.ts";
 
 /** Custom entry type for the `/skills` listing, rendered in the transcript. */
@@ -15,7 +17,7 @@ const ENTRY_TYPE = "skill-lazy-list";
 /** Custom entry type for the one-line banner that says where the hidden skills went. */
 const STARTUP_TYPE = "skill-lazy-startup";
 
-const SUBCOMMANDS = ["search", "stats", "reload", "init"];
+const SUBCOMMANDS = ["search", "stats", "doctor", "reload", "init"];
 
 /** Pi's agent directory, the same one `--agent-dir` and `PI_CODING_AGENT_DIR` point at. */
 function agentDir(): string {
@@ -81,7 +83,7 @@ export default function skillRouter(pi: ExtensionAPI): void {
 	});
 
 	pi.registerCommand("skills", {
-		description: "List every skill, search them, show router stats, reload or write the config",
+		description: "List every skill, search them, show stats or a diagnostic report, reload or write the config",
 		getArgumentCompletions: (prefix) =>
 			SUBCOMMANDS.filter((value) => value.startsWith(prefix)).map((value) => ({ value, label: value })),
 		handler: async (args, ctx) => {
@@ -100,7 +102,14 @@ export default function skillRouter(pi: ExtensionAPI): void {
 					forcedWarned = false;
 				},
 			};
-			const text = runSkillsCommand(deps, args);
+			// A command can arrive before the first prompt; take the host's list so the counts are real.
+			const promptOptions = ctx.getSystemPromptOptions?.();
+			if (promptOptions?.skills) seedSkills(deps.state, promptOptions.skills);
+			const { subcommand } = parseSkillsCommand(args);
+			let text = runSkillsCommand(deps, args);
+			if (subcommand === "doctor") {
+				text += `\n${versionLine(readPluginVersion(), await fetchLatestVersion("pi-skill-lazy"))}`;
+			}
 			if (ctx.hasUI) pi.appendEntry(ENTRY_TYPE, { text });
 			else ctx.ui.notify(text, "info");
 		},

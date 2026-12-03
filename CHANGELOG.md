@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.0]
+
+- Add `/skills doctor`: reports the loaded plugin version, whether the config file was read, the listed/hidden split, the prompt section's size, why routing is inactive when it is, and whether npm has a newer version.
+- Take the host's skill list when a command arrives before the first prompt, so the counts are real in a fresh session.
+
 ## [0.2.1]
 
 - Tell the model, in both the `skill_lazy` section and the tool guidelines, to search and load a skill before doing work the skill covers, instead of working from memory.

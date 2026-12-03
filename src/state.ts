@@ -30,6 +30,14 @@ export function createState(config: RouterConfig, configPath: string): RouterSta
 	return { config, configPath, skills: [], catalog: undefined, tags: new TagCache(), loaded: new Map() };
 }
 
+/**
+ * Take the host's skill list when a command runs before the first prompt of a session,
+ * so `/skills` and `/skills doctor` report real numbers instead of zeros.
+ */
+export function seedSkills(state: RouterState, skills: Skill[]): void {
+	if (state.catalog === undefined && state.skills.length === 0) state.skills = skills;
+}
+
 /** The catalog for the current skills; built on demand before the first prompt runs. */
 export function currentCatalog(state: RouterState): Catalog | undefined {
 	if (state.catalog) return state.catalog;
