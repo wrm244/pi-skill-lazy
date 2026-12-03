@@ -52,7 +52,7 @@ export function renderDoctor(state: RouterState): string {
 	const tokens = Math.round(section.length / CHARS_PER_TOKEN);
 
 	const lines = [
-		"pi-skill-lazy doctor",
+		"/skills doctor",
 		`plugin: ${readPluginVersion()}`,
 		`config: ${state.configPath} (${configState})`,
 		`enabled: ${state.config.enabled ? "yes" : "no"}`,

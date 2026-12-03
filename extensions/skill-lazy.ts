@@ -121,7 +121,9 @@ export default function skillRouter(pi: ExtensionAPI): void {
 				text += `\n${versionLine(readPluginVersion(), await fetchLatestVersion("pi-skill-lazy"))}`;
 			}
 			if (ctx.hasUI) pi.appendEntry(ENTRY_TYPE, { text });
-			else ctx.ui.notify(text, "info");
+			// Headless runs (`pi -p "/skills stats"`) have no transcript to append to and no
+			// toast to show, so the answer goes where a script can read it.
+			else process.stdout.write(`${text}\n`);
 		},
 	});
 

@@ -30,7 +30,7 @@ describe("renderDoctor", () => {
 		state.skills = SKILLS;
 		const text = renderDoctor(state);
 
-		expect(text).toContain("pi-skill-lazy doctor");
+		expect(text).toContain("/skills doctor");
 		expect(text).toContain(`plugin: ${readPluginVersion()}`);
 		expect(text).toContain("missing, built-in defaults in use");
 		expect(text).toContain("skills: 8 installed");
