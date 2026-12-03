@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.1]
+
+- Tell the model, in both the `skill_lazy` section and the tool guidelines, to search and load a skill before doing work the skill covers, instead of working from memory.
+
 ## [0.2.0]
 
 - Post a `[skill-lazy]` line in the transcript at the start of a session, so the host's `[Skills]` panel is no longer the only thing that says what is installed: it reports how many skills the prompt kept and where the rest went.

@@ -31,8 +31,9 @@ The prompt keeps the skills you name in `alwaysList` (by default `brainstorming`
 ```xml
 <skill_lazy>
 52 skills are installed but not listed here: dart-*, docx, drawio-skill, ego-browser, … (+40 more).
-Use the skill tool — skill({action:"search", query:"…"}) finds one, skill({action:"list"}) shows all,
-skill({action:"load", name}) returns the path to read.
+If a request matches one (sheets, docs, slides, PDFs, diagrams, a language), use the skill tool
+first: skill({action:"search", query:"…"}) finds it, skill({action:"load", name}) returns the path
+to read, skill({action:"list"}) lists all.
 </skill_lazy>
 ```
 

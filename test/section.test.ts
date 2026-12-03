@@ -19,6 +19,7 @@ describe("renderSkillSection", () => {
 		expect(text.startsWith("3 skills are installed but not listed here: docx, pdf, xlsx.")).toBe(true);
 		expect(text).toContain('skill({action:"search", query:"…"})');
 		expect(text).toContain('skill({action:"load", name})');
+		expect(text).toContain("use the skill tool first");
 	});
 
 	it("summarises the tail once the sample fills up", () => {
@@ -36,8 +37,17 @@ describe("renderSkillSection", () => {
 	});
 
 	it("stays small even with a long skill list", () => {
-		const many = Array.from({ length: 200 }, (_, index) => makeSkill(`skill-with-a-fairly-long-name-${index}`));
+		const many = Array.from({ length: 200 }, (_, index) => makeSkill(`skill-${index}`));
 		expect(renderSkillSection(many).length).toBeLessThan(700);
+	});
+
+	it("keeps the fixed wording under 380 characters", () => {
+		// 12 names of 30 characters are the worst case, so the prose itself has to stay short.
+		const longNames = Array.from({ length: 12 }, (_, index) => makeSkill(`skill-with-a-long-name-${index}`));
+		const text = renderSkillSection(longNames);
+		const prose = text.slice(text.indexOf(". ") + 2);
+
+		expect(prose.length).toBeLessThan(380);
 	});
 
 	it("exports the section name the prompt tag uses", () => {

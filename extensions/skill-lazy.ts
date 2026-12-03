@@ -48,6 +48,7 @@ export default function skillRouter(pi: ExtensionAPI): void {
 		promptGuidelines: [
 			'Call the skill tool with action "search" when a task might match a skill that is not listed in this prompt.',
 			'Use action "list" when you do not know what to search for and want every installed skill name.',
+			'Search and load a skill before starting work it covers, rather than working from memory.',
 			'Never guess a skill\'s contents from its name: use action "load", then read the returned file.',
 		],
 		parameters: skillToolParameters,

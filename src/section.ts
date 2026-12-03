@@ -25,10 +25,13 @@ export function renderSkillSection(hidden: Skill[], sampleSize = DEFAULT_SAMPLE_
 
 	return (
 		`${names.length} skills are installed but not listed here: ${listed}. ` +
-		`Use the skill tool — skill({action:"search", query:"…"}) finds one, ` +
-		`skill({action:"list"}) shows all, skill({action:"load", name}) returns the path to read.`
+		`If a request matches one (sheets, docs, slides, PDFs, diagrams, a language), use ` +
+		`the skill tool first: skill({action:"search", query:"…"}) finds it, ` +
+		`skill({action:"load", name}) returns the path to read, skill({action:"list"}) lists all.`
 	);
 }
+
+
 /**
  * One-line banner shown in the transcript when a session starts, so the host's `[Skills]`
  * panel is not the only thing a person sees: it says how many skills the prompt kept and
