@@ -4,6 +4,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { applyRouting } from "../src/apply.ts";
 import { loadConfig, resolveConfigPath } from "../src/config.ts";
 import { createState, type RouterState } from "../src/state.ts";
+import { executeSkillTool, skillToolParameters, type SkillToolParams } from "../src/tool.ts";
 
 /** Pi's agent directory, the same one `--agent-dir` and `PI_CODING_AGENT_DIR` point at. */
 function agentDir(): string {
@@ -23,6 +24,22 @@ export default function skillRouter(pi: ExtensionAPI): void {
 		return state;
 	};
 
+	pi.registerTool({
+		name: "skill",
+		label: "Skill Router",
+		description: "Find and locate installed skills that are not listed in the system prompt.",
+		promptSnippet: "skill — search, list, or locate an installed skill that is not listed above",
+		promptGuidelines: [
+			'Call the skill tool with action "search" when a task might match an unlisted skill (spreadsheets, documents, PDFs, diagrams, dart/flutter helpers).',
+			'Never guess a skill\'s contents from its name: use action "load", then read the returned file.',
+		],
+		parameters: skillToolParameters,
+		async execute(_toolCallId, params) {
+			// TypeBox's Static cannot read the pi-ai enum schema, so the action arrives as unknown.
+			const text = executeSkillTool(ensure(), params as SkillToolParams);
+			return { content: [{ type: "text" as const, text }], details: { text } };
+		},
+	});
 	pi.on("session_start", (_event, ctx) => {
 		// A new session may have a new config file; drop everything derived from the old one.
 		state = undefined;
