@@ -1,0 +1,135 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+/** Routing policy for the plugin. Everything here can be set by the user in `skill-router.json`. */
+export interface RouterConfig {
+	/** Master switch. `false` makes the extension a no-op. */
+	enabled: boolean;
+	/** Skill names that always stay in the system prompt. Missing names are ignored. */
+	alwaysList: string[];
+	/** Glob patterns (`*` only) matched against skill names, kept in the system prompt. */
+	alwaysListPatterns: string[];
+	/** Skill names or glob patterns removed from the prompt and from the `skill` tool. */
+	alwaysHide: string[];
+	/** When there are this many skills or fewer in total, list everything and do nothing. */
+	listAllBelow: number;
+	/** How many hits the `skill` tool and `/skills search` return. */
+	maxSearchResults: number;
+	/** Extra query aliases merged on top of the built-in table (user keys win). */
+	aliases: Record<string, string[]>;
+	/** Print routing decisions to stderr. */
+	debug: boolean;
+}
+
+/** The policy used when no config file exists, or for any field the file leaves out. */
+export const DEFAULT_CONFIG: RouterConfig = {
+	enabled: true,
+	alwaysList: [
+		"brainstorming",
+		"systematic-debugging",
+		"test-driven-development",
+		"verification-before-completion",
+		"writing-plans",
+	],
+	alwaysListPatterns: [],
+	alwaysHide: [],
+	listAllBelow: 12,
+	maxSearchResults: 5,
+	aliases: {},
+	debug: false,
+};
+
+/** Locate the config file: `PI_SKILL_ROUTER_CONFIG` wins, otherwise `<agentDir>/skill-router.json`. */
+export function resolveConfigPath(agentDir: string): string {
+	const override = process.env["PI_SKILL_ROUTER_CONFIG"];
+	return override && override.length > 0 ? override : join(agentDir, "skill-router.json");
+}
+
+function isStringArray(value: unknown): value is string[] {
+	return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+function isAliasMap(value: unknown): value is Record<string, string[]> {
+	if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+	return Object.values(value as Record<string, unknown>).every(isStringArray);
+}
+
+/**
+ * Merge a parsed config file over {@link DEFAULT_CONFIG}.
+ *
+ * Arrays are replaced wholesale (never concatenated); `aliases` is merged key by key,
+ * with the user's key winning over a default key of the same name. Unknown keys are
+ * ignored silently. Rejected fields keep their default and are named in `warnings`.
+ */
+export function mergeConfig(user: unknown, warnings: string[] = []): RouterConfig {
+	const merged: RouterConfig = { ...DEFAULT_CONFIG, aliases: { ...DEFAULT_CONFIG.aliases } };
+	if (user === null || typeof user !== "object" || Array.isArray(user)) {
+		if (user !== undefined) warnings.push("config root must be a JSON object");
+		return merged;
+	}
+	const source = user as Record<string, unknown>;
+
+	const takeBoolean = (key: "enabled" | "debug") => {
+		const value = source[key];
+		if (value === undefined) return;
+		if (typeof value === "boolean") merged[key] = value;
+		else warnings.push(`${key} must be a boolean`);
+	};
+	const takeStrings = (key: "alwaysList" | "alwaysListPatterns" | "alwaysHide") => {
+		const value = source[key];
+		if (value === undefined) return;
+		if (isStringArray(value)) merged[key] = value;
+		else warnings.push(`${key} must be an array of strings`);
+	};
+	const takeNumber = (key: "listAllBelow" | "maxSearchResults") => {
+		const value = source[key];
+		if (value === undefined) return;
+		if (typeof value === "number" && Number.isFinite(value) && value >= 0) merged[key] = value;
+		else warnings.push(`${key} must be a non-negative number`);
+	};
+
+	takeBoolean("enabled");
+	takeBoolean("debug");
+	takeStrings("alwaysList");
+	takeStrings("alwaysListPatterns");
+	takeStrings("alwaysHide");
+	takeNumber("listAllBelow");
+	takeNumber("maxSearchResults");
+
+	if (source["aliases"] !== undefined) {
+		if (isAliasMap(source["aliases"])) {
+			merged.aliases = { ...merged.aliases, ...source["aliases"] };
+		} else {
+			warnings.push("aliases must map strings to arrays of strings");
+		}
+	}
+
+	return merged;
+}
+
+/**
+ * Read and merge a config file. Never throws: a missing file is silent (defaults are the
+ * whole policy), a broken file falls back to defaults and reports through `error`.
+ */
+export function loadConfig(path: string): { config: RouterConfig; error?: string } {
+	if (!existsSync(path)) return { config: mergeConfig(undefined) };
+
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(readFileSync(path, "utf8"));
+	} catch (error) {
+		return { config: mergeConfig(undefined), error: `${path}: ${(error as Error).message}` };
+	}
+
+	const warnings: string[] = [];
+	const config = mergeConfig(parsed, warnings);
+	return warnings.length > 0 ? { config, error: `${path}: ${warnings.join("; ")}` } : { config };
+}
+
+/** Write the default policy to `path`, creating parent directories. An existing file is left alone. */
+export function writeDefaultConfig(path: string): void {
+	if (existsSync(path)) return;
+	mkdirSync(dirname(path), { recursive: true });
+	const body = { ...DEFAULT_CONFIG, _readme: "See https://github.com/river/pi-skill-router#configuration" };
+	writeFileSync(path, `${JSON.stringify(body, null, 2)}\n`, "utf8");
+}
