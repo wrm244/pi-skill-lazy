@@ -5,7 +5,7 @@ import type { Skill } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 import { parseTagsFromFrontmatter, TagCache } from "../src/tags.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "skill-router-tags-"));
+const dir = mkdtempSync(join(tmpdir(), "skill-lazy-tags-"));
 
 function skillAt(name: string, content: string): Skill {
 	const filePath = join(dir, `${name}-${Math.random().toString(36).slice(2)}.md`);

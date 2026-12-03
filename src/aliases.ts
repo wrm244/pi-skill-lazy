@@ -11,7 +11,7 @@ export interface ExpandedQuery {
  *
  * Keys are matched as substrings of the lowercased query, so both Chinese phrases and
  * English synonyms work. The table is only a starting point: users extend or override it
- * through `aliases` in `skill-router.json`.
+ * through `aliases` in `skill-lazy.json`.
  */
 export const BUILTIN_ALIASES: Record<string, string[]> = {
 	// Chinese → English

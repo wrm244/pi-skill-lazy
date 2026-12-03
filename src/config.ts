@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-/** Routing policy for the plugin. Everything here can be set by the user in `skill-router.json`. */
+/** Routing policy for the plugin. Everything here can be set by the user in `skill-lazy.json`. */
 export interface RouterConfig {
 	/** Master switch. `false` makes the extension a no-op. */
 	enabled: boolean;
@@ -39,10 +39,10 @@ export const DEFAULT_CONFIG: RouterConfig = {
 	debug: false,
 };
 
-/** Locate the config file: `PI_SKILL_ROUTER_CONFIG` wins, otherwise `<agentDir>/skill-router.json`. */
+/** Locate the config file: `PI_SKILL_LAZY_CONFIG` wins, otherwise `<agentDir>/skill-lazy.json`. */
 export function resolveConfigPath(agentDir: string): string {
-	const override = process.env["PI_SKILL_ROUTER_CONFIG"];
-	return override && override.length > 0 ? override : join(agentDir, "skill-router.json");
+	const override = process.env["PI_SKILL_LAZY_CONFIG"];
+	return override && override.length > 0 ? override : join(agentDir, "skill-lazy.json");
 }
 
 function isStringArray(value: unknown): value is string[] {
@@ -131,6 +131,6 @@ export function loadConfig(path: string): { config: RouterConfig; error?: string
 export function writeDefaultConfig(path: string): void {
 	if (existsSync(path)) return;
 	mkdirSync(dirname(path), { recursive: true });
-	const body = { ...DEFAULT_CONFIG, _readme: "See https://github.com/river/pi-skill-router#configuration" };
+	const body = { ...DEFAULT_CONFIG, _readme: "See https://github.com/river/pi-skill-lazy#configuration" };
 	writeFileSync(path, `${JSON.stringify(body, null, 2)}\n`, "utf8");
 }

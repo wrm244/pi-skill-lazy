@@ -5,22 +5,22 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, loadConfig, mergeConfig, resolveConfigPath } from "../src/config.ts";
 
 function configFile(content: string): string {
-	const dir = mkdtempSync(join(tmpdir(), "skill-router-config-"));
-	const path = join(dir, "skill-router.json");
+	const dir = mkdtempSync(join(tmpdir(), "skill-lazy-config-"));
+	const path = join(dir, "skill-lazy.json");
 	writeFileSync(path, content, "utf8");
 	return path;
 }
 
 describe("config", () => {
-	const savedEnv = process.env["PI_SKILL_ROUTER_CONFIG"];
+	const savedEnv = process.env["PI_SKILL_LAZY_CONFIG"];
 
 	afterEach(() => {
-		if (savedEnv === undefined) delete process.env["PI_SKILL_ROUTER_CONFIG"];
-		else process.env["PI_SKILL_ROUTER_CONFIG"] = savedEnv;
+		if (savedEnv === undefined) delete process.env["PI_SKILL_LAZY_CONFIG"];
+		else process.env["PI_SKILL_LAZY_CONFIG"] = savedEnv;
 	});
 
 	it("returns the defaults when the file does not exist, without an error", () => {
-		const result = loadConfig(join(tmpdir(), "skill-router-does-not-exist", "nope.json"));
+		const result = loadConfig(join(tmpdir(), "skill-lazy-does-not-exist", "nope.json"));
 		expect(result.config).toEqual(DEFAULT_CONFIG);
 		expect(result.error).toBeUndefined();
 	});
@@ -65,9 +65,9 @@ describe("config", () => {
 		expect(config).toEqual(DEFAULT_CONFIG);
 	});
 
-	it("lets PI_SKILL_ROUTER_CONFIG override the config path", () => {
+	it("lets PI_SKILL_LAZY_CONFIG override the config path", () => {
 		const path = configFile(JSON.stringify({ debug: true }));
-		process.env["PI_SKILL_ROUTER_CONFIG"] = path;
+		process.env["PI_SKILL_LAZY_CONFIG"] = path;
 		expect(resolveConfigPath("/some/agent/dir")).toBe(path);
 	});
 });

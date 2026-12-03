@@ -25,7 +25,7 @@ const fillers = Array.from({ length: 12 }, (_, index) => makeSkill(`filler-${ind
 function makeDeps(overrides: { configPath?: string; skills?: Skill[] } = {}): CommandDeps & {
 	setSkills(skills: Skill[]): void;
 } {
-	const configPath = overrides.configPath ?? "/tmp/skill-router.json";
+	const configPath = overrides.configPath ?? "/tmp/skill-lazy.json";
 	let state = createState({ ...DEFAULT_CONFIG, alwaysList: ["brainstorming"] }, configPath);
 	state.skills = overrides.skills ?? [brainstorming, xlsx, ...fillers];
 	const deps: CommandDeps = {
@@ -72,8 +72,8 @@ describe("/skills", () => {
 	});
 
 	it("picks up a config change on reload", () => {
-		const dir = mkdtempSync(join(tmpdir(), "skill-router-cmd-"));
-		const configPath = join(dir, "skill-router.json");
+		const dir = mkdtempSync(join(tmpdir(), "skill-lazy-cmd-"));
+		const configPath = join(dir, "skill-lazy.json");
 		writeFileSync(configPath, JSON.stringify({ alwaysList: ["xlsx"] }), "utf8");
 		const deps = makeDeps({ configPath });
 		expect(runSkillsCommand(deps, "reload")).toContain("Reloaded");
@@ -83,7 +83,7 @@ describe("/skills", () => {
 	});
 
 	it("writes a config that loads again", () => {
-		const path = join(mkdtempSync(join(tmpdir(), "skill-router-init-")), "skill-router.json");
+		const path = join(mkdtempSync(join(tmpdir(), "skill-lazy-init-")), "skill-lazy.json");
 		const out = runSkillsCommand(makeDeps({ configPath: path }), "init");
 		expect(out).toContain("Wrote");
 		const written = loadConfig(path);
@@ -93,7 +93,7 @@ describe("/skills", () => {
 	});
 
 	it("writes to the configured path even when the agent dir differs", () => {
-		const base = mkdtempSync(join(tmpdir(), "skill-router-override-"));
+		const base = mkdtempSync(join(tmpdir(), "skill-lazy-override-"));
 		const path = join(base, "custom.json");
 		const out = runSkillsCommand(makeDeps({ configPath: path }), "init");
 		expect(out).toContain(path);
@@ -101,7 +101,7 @@ describe("/skills", () => {
 	});
 
 	it("never overwrites an existing config", () => {
-		const path = join(mkdtempSync(join(tmpdir(), "skill-router-keep-")), "skill-router.json");
+		const path = join(mkdtempSync(join(tmpdir(), "skill-lazy-keep-")), "skill-lazy.json");
 		writeFileSync(path, '{"enabled":false}', "utf8");
 		const out = runSkillsCommand(makeDeps({ configPath: path }), "init");
 		expect(out).toContain("already exists");

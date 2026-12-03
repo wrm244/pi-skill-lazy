@@ -1,17 +1,22 @@
 {
-  "name": "pi-skill-router",
+  "name": "pi-skill-lazy",
   "version": "0.1.0",
   "description": "Keep only the skills you need in Pi's system prompt; route the rest through a searchable skill tool.",
-  "keywords": ["pi-package", "skills", "context-window", "router"],
+  "keywords": ["pi-package", "skills", "context-window", "router", "lazy-loading"],
   "license": "MIT",
+  "author": "wrm244",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/river/pi-skill-router.git"
+    "url": "git+https://github.com/wrm244/pi-skill-lazy.git"
+  },
+  "homepage": "https://github.com/wrm244/pi-skill-lazy#readme",
+  "bugs": {
+    "url": "https://github.com/wrm244/pi-skill-lazy/issues"
   },
   "files": ["extensions", "src", "README.md", "CHANGELOG.md"],
   "pi": {
-    "extensions": ["./extensions/skill-router.ts"]
+    "extensions": ["./extensions/skill-lazy.ts"]
   },
   "scripts": {
     "test": "vitest run",

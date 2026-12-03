@@ -1,4 +1,4 @@
-# pi-skill-router
+# pi-skill-lazy
 
 Keep Pi's system prompt small no matter how many skills you install.
 
@@ -9,19 +9,19 @@ This extension keeps a short always-listed set in the prompt and moves the rest 
 ```
 before   <available_skills> 57 entries          ~4.8K tokens every turn
 after    <available_skills> 5 entries           ~0.9K tokens
-         <skill_router> 52 skills hidden, use the skill tool   ~110 tokens
+         <skill_lazy> 52 skills hidden, use the skill tool   ~110 tokens
 ```
 
 ## Install
 
 ```bash
-pi install npm:pi-skill-router
+pi install npm:pi-skill-lazy
 ```
 
 Or try it without installing anything:
 
 ```bash
-pi -e npm:pi-skill-router
+pi -e npm:pi-skill-lazy
 ```
 
 ## What the model sees
@@ -29,11 +29,11 @@ pi -e npm:pi-skill-router
 The prompt keeps the skills you name in `alwaysList` (by default `brainstorming`, `systematic-debugging`, `test-driven-development`, `verification-before-completion`, `writing-plans`), plus one section that says how many skills are hidden and how to reach them:
 
 ```xml
-<skill_router>
+<skill_lazy>
 52 skills are installed but not listed here: dart-*, docx, drawio-skill, ego-browser, … (+40 more).
 Use the skill tool — skill({action:"search", query:"…"}) finds one, skill({action:"list"}) shows all,
 skill({action:"load", name}) returns the path to read.
-</skill_router>
+</skill_lazy>
 ```
 
 The tool itself:
@@ -46,7 +46,7 @@ The tool itself:
 
 `load` returns a path rather than the file body on purpose: the path is a handful of tokens, the body can be thousands, and Pi's own skill loading works the same way.
 
-Search is bilingual out of the box. A Chinese query is tokenized into 2-grams, mapped to English terms through a built-in alias table (`表格 → spreadsheet xlsx`, `幻灯片 → slide presentation pptx`, `调试 → debug`), and scored against skill names, tags and descriptions. `~/.pi/agent/skill-router.json` extends the table with your own aliases.
+Search is bilingual out of the box. A Chinese query is tokenized into 2-grams, mapped to English terms through a built-in alias table (`表格 → spreadsheet xlsx`, `幻灯片 → slide presentation pptx`, `调试 → debug`), and scored against skill names, tags and descriptions. `~/.pi/agent/skill-lazy.json` extends the table with your own aliases.
 
 ## Chat window
 
@@ -64,7 +64,7 @@ You do not need the model to find a skill for you:
 
 ## Configuration
 
-`~/.pi/agent/skill-router.json` (or `$PI_CODING_AGENT_DIR/skill-router.json`; `$PI_SKILL_ROUTER_CONFIG` points anywhere). Every field is optional — `/skills init` writes a starter file.
+`~/.pi/agent/skill-lazy.json` (or `$PI_CODING_AGENT_DIR/skill-lazy.json`; `$PI_SKILL_LAZY_CONFIG` points anywhere). Every field is optional — `/skills init` writes a starter file.
 
 ```json
 {

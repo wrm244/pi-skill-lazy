@@ -1,14 +1,14 @@
-# pi-skill-router 实现计划
+# pi-skill-lazy 实现计划
 
 > **面向 AI 代理的工作者：** 必需子技能：使用 subagent-driven-development（推荐）或 executing-plans 逐任务实现此计划。步骤使用复选框（`- [ ]`）语法来跟踪进度。
 
 **目标：** 让 Pi 系统提示里的 skills 段体积与已安装 skill 数量无关——只常驻少量点名的 skill，其余由一个可检索的 `skill` 工具按需取用，同时保证用户在聊天窗里仍能指定与搜索 skill。
 
-**架构：** 一个 Pi 扩展订阅 `before_agent_start`，每轮用纯函数 `buildCatalog()` 把宿主给的 `systemPromptOptions.skills` 分成「常驻」与「隐藏」两组，把常驻写回 `skills`，把隐藏的换成一条 `skill_router` section；另注册一个 `skill` 工具（search/list/load）与 `/skills` 系列命令，两者共用同一份纯函数实现。`load` 只返回路径，正文由模型自己 `read`。
+**架构：** 一个 Pi 扩展订阅 `before_agent_start`，每轮用纯函数 `buildCatalog()` 把宿主给的 `systemPromptOptions.skills` 分成「常驻」与「隐藏」两组，把常驻写回 `skills`，把隐藏的换成一条 `skill_lazy` section；另注册一个 `skill` 工具（search/list/load）与 `/skills` 系列命令，两者共用同一份纯函数实现。`load` 只返回路径，正文由模型自己 `read`。
 
 **技术栈：** TypeScript（ESM，jiti 加载）、Vitest、typebox（宿主提供）、Node 22 内置 `node:fs` / `node:path`。零运行时依赖。
 
-**规格：** `docs/specs/2026-12-03-skill-router-design.md`（实现前必读，本计划的论证依据都在那里）
+**规格：** `docs/specs/2026-12-03-skill-lazy-design.md`（实现前必读，本计划的论证依据都在那里）
 
 ## 全局约束
 
@@ -24,7 +24,7 @@
 
 ## 审查重点（Review Focus）
 
-1. **隐藏集合为空**（用户装的 skill 少于 `listAllBelow`、或白名覆盖了全部）——期望：不产出 `skill_router` section、不过滤 `skills`，甚至提示里连一个 skill 名都不许丢。最可能的失败是"过滤后 `skills: []` 让模型彻底看不见任何 skill"。
+1. **隐藏集合为空**（用户装的 skill 少于 `listAllBelow`、或白名覆盖了全部）——期望：不产出 `skill_lazy` section、不过滤 `skills`，甚至提示里连一个 skill 名都不许丢。最可能的失败是"过滤后 `skills: []` 让模型彻底看不见任何 skill"。
 2. **同名 skill 出现在多个来源**（`~/.pi/agent/skills` 与 npm 包里同名）——期望：不崩溃，`byName` 取第一个，`/skills` 能看出两个来源。
 3. **`description` 含换行、超长（952 字符）或含 `<` `&`**——期望：进 section 与工具输出时被截断/清洗，不破坏 XML 结构、不把提示撑爆。
 4. **配置文件损坏或字段类型错误**（`{"maxSearchResults": "5"}`、`{"aliases": []}`、注释、尾逗号）——期望：该字段回默认值 + `notify` 提示一次，会话继续。
@@ -43,10 +43,10 @@
 | `src/tokenize.ts` | `tokenize()` 与 `expandQuery()`（ASCII 分词 + CJK 2-gram） |
 | `src/tags.ts` | `parseTagsFromFrontmatter()` + `TagCache`（懒读前 4KB） |
 | `src/search.ts` | `searchSkills()`：加权评分、idf、确定性排序、编辑距离兜底 |
-| `src/section.ts` | `renderSkillSection()`：生成 `skill_router` section 文案 |
+| `src/section.ts` | `renderSkillSection()`：生成 `skill_lazy` section 文案 |
 | `src/tool.ts` | `skill` 工具的 schema、execute 与三个纯格式化函数 |
 | `src/commands.ts` | `/skills`、`/skills search|stats|reload|init` 的 handler |
-| `extensions/skill-router.ts` | 唯一入口：装配 state、订阅事件、注册工具与命令 |
+| `extensions/skill-lazy.ts` | 唯一入口：装配 state、订阅事件、注册工具与命令 |
 | `test/*.test.ts` | 每个模块一份，另有 `test/integration.test.ts` |
 
 ---
@@ -71,7 +71,7 @@ export interface RouterConfig {
   debug: boolean;
 }
 export const DEFAULT_CONFIG: RouterConfig;
-export function resolveConfigPath(agentDir: string): string;   // env PI_SKILL_ROUTER_CONFIG 优先，否则 join(agentDir, "skill-router.json")
+export function resolveConfigPath(agentDir: string): string;   // env PI_SKILL_LAZY_CONFIG 优先，否则 join(agentDir, "skill-lazy.json")
 export function mergeConfig(user: unknown): RouterConfig;       // 数组整体替换；aliases 按键合并，用户键覆盖内置同名键
 export function loadConfig(path: string): { config: RouterConfig; error?: string };  // 不抛
 export function writeDefaultConfig(path: string): void;         // 已存在则不动
@@ -101,7 +101,7 @@ it("aliases 按键合并且用户键覆盖同名键", () => {
 });
 
 it("非法 JSON 返回默认值并给出 error，不抛", () => {
-  const r = loadConfig("/nonexistent/skill-router.json");
+  const r = loadConfig("/nonexistent/skill-lazy.json");
   expect(r.config).toEqual(DEFAULT_CONFIG);
   expect(r.error).toBeTypeOf("string");
 });
@@ -124,7 +124,7 @@ it("writeDefaultConfig 不覆盖已存在的文件", () => {
 
 - [ ] **步骤 3：写 `package.json` / `tsconfig.json` / `.gitignore`**
 
-`package.json` 关键字段（逐字）：`"name": "pi-skill-router"`、`"version": "0.1.0"`、`"type": "module"`、`"keywords": ["pi-package", "skills", "context-window", "router"]`、`"pi": { "extensions": ["./extensions/skill-router.ts"] }`、`"files": ["extensions", "src", "README.md", "CHANGELOG.md"]`、`scripts.test = "vitest run"`、`scripts.typecheck = "tsc --noEmit"`。
+`package.json` 关键字段（逐字）：`"name": "pi-skill-lazy"`、`"version": "0.1.0"`、`"type": "module"`、`"keywords": ["pi-package", "skills", "context-window", "router"]`、`"pi": { "extensions": ["./extensions/skill-lazy.ts"] }`、`"files": ["extensions", "src", "README.md", "CHANGELOG.md"]`、`scripts.test = "vitest run"`、`scripts.typecheck = "tsc --noEmit"`。
 `peerDependencies`: `typebox`、`@earendil-works/pi-ai`、`@earendil-works/pi-coding-agent`，全部 `"*"`。
 `devDependencies`: `vitest`、`typescript`、`@types/node`，以及上述三个包（只为本机类型解析，可钉 1.7.0）。
 
@@ -415,7 +415,7 @@ git commit -m "feat: lazily read skill tags from frontmatter"
 ### 任务 6：section 渲染 + 常驻过滤接线
 
 **文件：**
-- 创建：`src/section.ts`、`extensions/skill-router.ts`
+- 创建：`src/section.ts`、`extensions/skill-lazy.ts`
 - 测试：`test/section.test.ts`、`test/integration.test.ts`
 
 **接口：**
@@ -423,9 +423,9 @@ git commit -m "feat: lazily read skill tags from frontmatter"
 ```ts
 // src/section.ts
 export function renderSkillSection(hidden: Skill[], sampleSize?: number): string;  // 默认 sample 12
-export const SECTION_NAME = "skill_router";
+export const SECTION_NAME = "skill_lazy";
 
-// extensions/skill-router.ts
+// extensions/skill-lazy.ts
 export default function skillRouter(pi: ExtensionAPI): void;
 ```
 
@@ -461,13 +461,13 @@ it("常驻层只剩白名单里的 skill", () => {
   expect(event.systemPromptOptions.skills.map((s) => s.name)).toEqual(DEFAULT_CONFIG.alwaysList);
 });
 it("section 里包含隐藏数量与 skill 工具用法", () => {
-  expect(event.systemPromptOptions.sections.skill_router).toContain("skill({action:\"search\"");
+  expect(event.systemPromptOptions.sections.skill_lazy).toContain("skill({action:\"search\"");
 });
 it("degenerate 时不过滤、不加 section", () => {
   const event = makeEvent(makeSkills(3));   // 3 < listAllBelow
   handler(event);
   expect(event.systemPromptOptions.skills).toHaveLength(3);
-  expect(event.systemPromptOptions.sections?.skill_router).toBeUndefined();
+  expect(event.systemPromptOptions.sections?.skill_lazy).toBeUndefined();
 });
 it("幂等：连续调用三次结果一致", ...);
 it("热路径零文件 IO", () => {
@@ -489,7 +489,7 @@ it("超过 sampleSize 时出现 (+N more)", ...);
 
 - [ ] **步骤 3：实现 `renderSkillSection` 与扩展入口（只含事件订阅）**
 
-`extensions/skill-router.ts` 的 state 结构与后续任务共用：
+`extensions/skill-lazy.ts` 的 state 结构与后续任务共用：
 
 ```ts
 interface RouterState { config: RouterConfig; catalog?: Catalog; tags: TagCache; loaded: Map<string, number>; configPath: string }
@@ -503,7 +503,7 @@ interface RouterState { config: RouterConfig; catalog?: Catalog; tags: TagCache;
 - [ ] **步骤 5：Commit**
 
 ```bash
-git add src/section.ts extensions/skill-router.ts test/integration.test.ts test/section.test.ts
+git add src/section.ts extensions/skill-lazy.ts test/integration.test.ts test/section.test.ts
 git commit -m "feat: filter prompt skills and describe hidden set"
 ```
 
@@ -512,7 +512,7 @@ git commit -m "feat: filter prompt skills and describe hidden set"
 ### 任务 7：`skill` 工具
 
 **文件：**
-- 创建：`src/tool.ts`，修改 `extensions/skill-router.ts`
+- 创建：`src/tool.ts`，修改 `extensions/skill-lazy.ts`
 - 测试：`test/tool.test.ts`
 
 **接口：**
@@ -581,12 +581,12 @@ it("executeSkillTool 对未知 action 返回可读错误", ...);
 运行：`npx vitest run test/tool.test.ts`
 预期：6 passed
 
-- [ ] **步骤 5：在 `extensions/skill-router.ts` 中调用 `pi.registerTool(...)`**
+- [ ] **步骤 5：在 `extensions/skill-lazy.ts` 中调用 `pi.registerTool(...)`**
 
 - [ ] **步骤 6：Commit**
 
 ```bash
-git add src/tool.ts extensions/skill-router.ts test/tool.test.ts
+git add src/tool.ts extensions/skill-lazy.ts test/tool.test.ts
 git commit -m "feat: add skill tool for search, list and load"
 ```
 
@@ -595,7 +595,7 @@ git commit -m "feat: add skill tool for search, list and load"
 ### 任务 8：`/skills` 命令族（聊天窗验收）
 
 **文件：**
-- 创建：`src/commands.ts`，修改 `extensions/skill-router.ts`
+- 创建：`src/commands.ts`，修改 `extensions/skill-lazy.ts`
 - 测试：`test/commands.test.ts`
 
 **接口：**
@@ -649,7 +649,7 @@ it("/skills init 不覆盖已存在文件", ...);
 - [ ] **步骤 5：Commit**
 
 ```bash
-git add src/commands.ts extensions/skill-router.ts test/commands.test.ts
+git add src/commands.ts extensions/skill-lazy.ts test/commands.test.ts
 git commit -m "feat: add /skills commands for chat-window browsing"
 ```
 
@@ -672,7 +672,7 @@ CHANGELOG 首个版本用 `## [0.1.0]` 标题（宿主按此格式展示增量�
 
 - [ ] **步骤 3：本地扩展路径验证**
 
-运行：`pi -e ./`（从 `/Users/river/Projects/pi-skill-router` 启动）
+运行：`pi -e ./`（从 `/Users/river/Projects/pi-skill-lazy` 启动）
 预期：启动后 `/skills` 显示 58 个 skill 中约 5 个常驻、其余标注隐藏；`/skills search 表格` 第一行是 `xlsx`；新会话首条消息的系统提示里 `<available_skills>` 只剩 5 条。（用 `/skills` 的统计行与宿主的提示预览核对，不靠猜。）
 
 - [ ] **步骤 4：本地安装验证**
@@ -680,7 +680,7 @@ CHANGELOG 首个版本用 `## [0.1.0]` 标题（宿主按此格式展示增量�
 ```bash
 pi install ./            # 项目级安装
 # 新会话确认：/skills search pdf → 命中 pdf；/skill:xlsx 仍能展开（隐藏的 skill 手动指定照常工作）
-pi uninstall pi-skill-router   # 清理，避免污染后续实验
+pi uninstall pi-skill-lazy   # 清理，避免污染后续实验
 ```
 
 - [ ] **步骤 5：Commit**

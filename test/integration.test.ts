@@ -40,7 +40,7 @@ function makeEvent(skills: Skill[]) {
 }
 
 function stateWith(config: Partial<RouterConfig> = {}) {
-	return createState({ ...DEFAULT_CONFIG, ...config }, "/tmp/skill-router.json");
+	return createState({ ...DEFAULT_CONFIG, ...config }, "/tmp/skill-lazy.json");
 }
 
 describe("applyRouting", () => {
@@ -54,8 +54,8 @@ describe("applyRouting", () => {
 		const event = makeEvent(makeSkills());
 		applyRouting(stateWith(), event.systemPromptOptions);
 		const sections = event.systemPromptOptions.sections as Record<string, string>;
-		expect(sections["skill_router"]).toContain("25 skills are installed but not listed here");
-		expect(sections["skill_router"]).toContain('skill({action:"search"');
+		expect(sections["skill_lazy"]).toContain("25 skills are installed but not listed here");
+		expect(sections["skill_lazy"]).toContain('skill({action:"search"');
 		expect(sections["preamble"]).toBe("hello");
 	});
 
@@ -101,7 +101,7 @@ describe("applyRouting", () => {
 		expect(catalog?.listed).toHaveLength(1);
 		expect(catalog?.forcedListed).toBeDefined();
 		const sections = event.systemPromptOptions.sections as Record<string, string>;
-		expect(sections["skill_router"]).toContain("19 skills are installed but not listed here");
+		expect(sections["skill_lazy"]).toContain("19 skills are installed but not listed here");
 	});
 
 	it("leaves the host's own prompt formatter with only the routed skills", () => {

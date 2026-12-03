@@ -86,7 +86,7 @@ export function handleSkillsReload(deps: CommandDeps): string {
 
 /** Write a commented-by-convention config file, never overwriting one. */
 export function handleSkillsInit(deps: CommandDeps): string {
-	// The path the session actually reads from, so `PI_SKILL_ROUTER_CONFIG` is honoured too.
+	// The path the session actually reads from, so `PI_SKILL_LAZY_CONFIG` is honoured too.
 	const path = deps.state.configPath;
 	if (existsSync(path)) return `${path} already exists; left untouched. Edit it, then /skills reload.`;
 	writeDefaultConfig(path);

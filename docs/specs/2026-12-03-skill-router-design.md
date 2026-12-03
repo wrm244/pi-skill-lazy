@@ -1,4 +1,4 @@
-# pi-skill-router 设计文档
+# pi-skill-lazy 设计文档
 
 日期：2026-12-03
 状态：已批准（2026-12-03，附硬性约束：聊天窗内仍可指定与搜索 skill）
@@ -79,10 +79,10 @@ pi 启动时把每个 skill 的 `name / description / location` 写进系统提�
 ### 6.1 包结构
 
 ```
-pi-skill-router/
-├── package.json          # name: pi-skill-router, keywords: ["pi-package"], pi manifest
+pi-skill-lazy/
+├── package.json          # name: pi-skill-lazy, keywords: ["pi-package"], pi manifest
 ├── extensions/
-│   └── skill-router.ts   # 入口：before_agent_start / registerTool / registerCommand
+│   └── skill-lazy.ts   # 入口：before_agent_start / registerTool / registerCommand
 ├── src/
 │   ├── catalog.ts        # 目录规范化、分组、白名单判定
 │   ├── search.ts         # 分词、别名展开、评分、排序（纯函数）
@@ -98,10 +98,10 @@ pi-skill-router/
 
 ```json
 {
-  "name": "pi-skill-router",
+  "name": "pi-skill-lazy",
   "version": "0.1.0",
   "keywords": ["pi-package"],
-  "pi": { "extensions": ["./extensions/skill-router.ts"] },
+  "pi": { "extensions": ["./extensions/skill-lazy.ts"] },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-ai": "*",
@@ -112,7 +112,7 @@ pi-skill-router/
 
 ### 6.2 配置
 
-文件：`<agent-dir>/skill-router.json`（缺省 `~/.pi/agent/skill-router.json`），不存在则用默认值且不报错。也可用环境变量 `PI_SKILL_ROUTER_CONFIG` 指向其它路径（测试与实验用）。
+文件：`<agent-dir>/skill-lazy.json`（缺省 `~/.pi/agent/skill-lazy.json`），不存在则用默认值且不报错。也可用环境变量 `PI_SKILL_LAZY_CONFIG` 指向其它路径（测试与实验用）。
 
 ```json
 {
@@ -145,13 +145,13 @@ pi-skill-router/
 
 列出层：`event.systemPromptOptions.skills = 命中第 3/4 步的子集`。
 
-隐藏层提示：仅当存在隐藏 skill 时，写入 `event.systemPromptOptions.sections.skill_router`：
+隐藏层提示：仅当存在隐藏 skill 时，写入 `event.systemPromptOptions.sections.skill_lazy`：
 
 ```
-<skill_router>
+<skill_lazy>
 48 skills are installed but not listed here (dart-*, flutter-*, docx/pdf/pptx/xlsx, ego-browser, …).
 Use the skill tool to reach them: search(query) by task or technology, list() to browse all names, load(name) to get a skill's SKILL.md path.
-</skill_router>
+</skill_lazy>
 ```
 
 内容只依赖隐藏集合（名字分组 + 数量），会先排序再渲染，因此同一会话内稳定；`/reload` 或装包后才变。分组规则：取自 `sourceInfo` 的包名/来源目录名，取不到则用名字前缀（`dart-`、`flutter-`）或 `other`；每组最多列 4 个代表。
@@ -216,7 +216,7 @@ Type.Object({
 ### 6.8 性能与缓存
 
 - 每轮只做一次数组过滤 + 可能的字符串拼接；目录变更时重建分组缓存（按 skill 名集合的哈希判断）。
-- `skill_router` section 稳定 → 不会每轮追加系统消息，prefix 缓存不受影响。
+- `skill_lazy` section 稳定 → 不会每轮追加系统消息，prefix 缓存不受影响。
 - 无文件 IO 在热路径上（配置在 `session_start` 读一次 + `/skills reload` 时重读）。
 
 ### 6.9 测试
@@ -224,14 +224,14 @@ Type.Object({
 - `test/search.test.ts`：中英混合查询、别名命中、idf 抑制、确定性排序、空查询、无命中兜底。
 - `test/catalog.test.ts`：白名单/黑名单/阈值/glob、`disableModelInvocation` 过滤、分组生成、退化路径（无隐藏时不产出 section）。
 - `test/config.test.ts`：浅合并语义、错误 JSON、类型错误回退。
-- 一个集成式测试：伪造 `systemPromptOptions`，断言过滤后 `skills` 长度与 `sections.skill_router` 内容。
+- 一个集成式测试：伪造 `systemPromptOptions`，断言过滤后 `skills` 长度与 `sections.skill_lazy` 内容。
 - 聊天窗回归（硬性验收）：`/skills` 能列出全部 skill（含隐藏）、`/skills search 表格` 能命中 `xlsx`、隐藏的 skill 仍能通过 `/skill:xlsx` 展开——测试里直接调用命令 handler 与 `formatSkillsForPrompt` 断言。
 - 运行：`vitest run`。CI 可选 GitHub Actions。
 
 ### 6.10 发布
 
-- npm 包名 `pi-skill-router`，`keywords: ["pi-package"]` 使其出现在 pi.dev/packages 画廊。
-- 发布前手工验证三条路径：`pi -e ./`（本地）、`pi install ./`（本地安装）、`pi install npm:pi-skill-router@0.1.0`。
+- npm 包名 `pi-skill-lazy`，`keywords: ["pi-package"]` 使其出现在 pi.dev/packages 画廊。
+- 发布前手工验证三条路径：`pi -e ./`（本地）、`pi install ./`（本地安装）、`pi install npm:pi-skill-lazy@0.1.0`。
 - CHANGELOG 使用 `## [0.1.0]` 标题格式，pi 会展示增量。
 - README 说明：一行安装命令、默认策略、如何调白名单、如何关掉。
 
@@ -239,7 +239,7 @@ Type.Object({
 
 - 分词与评分函数的具体权重（上面是起点，以测试结果调优）。
 - 内置别名表的词条规模（建议 60~120 条，覆盖常用技术维度即可）。
-- `skill_router` section 的文案措辞（英文，面向模型）。
+- `skill_lazy` section 的文案措辞（英文，面向模型）。
 - 是否把 `/skills` 子命令做成 `ctx.ui.select` 交互（倾向于纯文本输出，简单）。
 - 测试框架选择（倾向 vitest；若想零 devDependency 可用 `node --test` + `--experimental-strip-types`）。
 

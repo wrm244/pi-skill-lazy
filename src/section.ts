@@ -2,7 +2,7 @@ import type { Skill } from "@earendil-works/pi-coding-agent";
 import { byText } from "./catalog.ts";
 
 /** Name of the extra prompt section describing the hidden skills. */
-export const SECTION_NAME = "skill_router";
+export const SECTION_NAME = "skill_lazy";
 
 /** How many hidden skill names are spelled out before the rest are summarised. */
 const DEFAULT_SAMPLE_SIZE = 12;

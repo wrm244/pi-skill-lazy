@@ -41,6 +41,6 @@ describe("renderSkillSection", () => {
 	});
 
 	it("exports the section name the prompt tag uses", () => {
-		expect(SECTION_NAME).toBe("skill_router");
+		expect(SECTION_NAME).toBe("skill_lazy");
 	});
 });

@@ -9,7 +9,7 @@ import { createState, type RouterState } from "../src/state.ts";
 import { executeSkillTool, skillToolParameters, type SkillToolParams } from "../src/tool.ts";
 
 /** Custom entry type for the `/skills` listing, rendered in the transcript. */
-const ENTRY_TYPE = "skill-router-list";
+const ENTRY_TYPE = "skill-lazy-list";
 
 const SUBCOMMANDS = ["search", "stats", "reload", "init"];
 
@@ -78,7 +78,7 @@ export default function skillRouter(pi: ExtensionAPI): void {
 				reloadConfig() {
 					const current = ensure();
 					const { config, error } = loadConfig(configPath);
-					if (error) ctx.ui.notify(`skill-router: ${error}`, "warning");
+					if (error) ctx.ui.notify(`skill-lazy: ${error}`, "warning");
 					current.config = config;
 					current.configError = error;
 					current.catalog = undefined;
@@ -96,23 +96,23 @@ export default function skillRouter(pi: ExtensionAPI): void {
 		// A new session may have a new config file; drop everything derived from the old one.
 		state = undefined;
 		forcedWarned = false;
-		ensure((message) => ctx.ui.notify(`skill-router: ${message}`, "warning"));
+		ensure((message) => ctx.ui.notify(`skill-lazy: ${message}`, "warning"));
 	});
 
 	pi.on("before_agent_start", (event, ctx) => {
-		const current = ensure((message) => ctx.ui.notify(`skill-router: ${message}`, "warning"));
+		const current = ensure((message) => ctx.ui.notify(`skill-lazy: ${message}`, "warning"));
 		const catalog = applyRouting(current, event.systemPromptOptions);
 
 		if (catalog?.forcedListed && !forcedWarned) {
 			forcedWarned = true;
 			ctx.ui.notify(
-				`skill-router: none of alwaysList is installed; kept "${catalog.forcedListed.name}" in the prompt so the model still sees a skill.`,
+				`skill-lazy: none of alwaysList is installed; kept "${catalog.forcedListed.name}" in the prompt so the model still sees a skill.`,
 				"warning",
 			);
 		}
 		if (current.config.debug) {
 			process.stderr.write(
-				`[skill-router] listed=${catalog?.listed.length ?? "disabled"} hidden=${catalog?.hidden.length ?? "disabled"}\n`,
+				`[skill-lazy] listed=${catalog?.listed.length ?? "disabled"} hidden=${catalog?.hidden.length ?? "disabled"}\n`,
 			);
 		}
 	});

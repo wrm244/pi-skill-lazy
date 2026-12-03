@@ -24,7 +24,7 @@ const long = makeSkill("long-skill", `${"very long description ".repeat(20)}`.sl
 function makeState(skills: Skill[] = [xlsx, docx, long]) {
 	const fillers = Array.from({ length: 12 }, (_, index) => makeSkill(`filler-${index}`, "Unrelated helper.", "project"));
 	const all = [...skills, ...fillers];
-	const state = createState({ ...DEFAULT_CONFIG, alwaysList: ["xlsx"] }, "/tmp/skill-router.json");
+	const state = createState({ ...DEFAULT_CONFIG, alwaysList: ["xlsx"] }, "/tmp/skill-lazy.json");
 	state.skills = all;
 	state.catalog = buildCatalog(all, state.config);
 	return state;
