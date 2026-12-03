@@ -1,0 +1,115 @@
+# pi-skill-router
+
+Keep Pi's system prompt small no matter how many skills you install.
+
+Pi lists every installed skill's name and description in `<available_skills>` on every turn. That is fine for five skills and expensive for fifty: 57 skills cost roughly 4.8K tokens of prompt on every request, most of it describing skills the current task will never touch.
+
+This extension keeps a short always-listed set in the prompt and moves the rest behind a searchable `skill` tool. The body of a skill was never in the prompt anyway — Pi always read it on demand — so routing only changes *how the model finds* a skill, not how it loads one.
+
+```
+before   <available_skills> 57 entries          ~4.8K tokens every turn
+after    <available_skills> 5 entries           ~0.9K tokens
+         <skill_router> 52 skills hidden, use the skill tool   ~110 tokens
+```
+
+## Install
+
+```bash
+pi install npm:pi-skill-router
+```
+
+Or try it without installing anything:
+
+```bash
+pi -e npm:pi-skill-router
+```
+
+## What the model sees
+
+The prompt keeps the skills you name in `alwaysList` (by default `brainstorming`, `systematic-debugging`, `test-driven-development`, `verification-before-completion`, `writing-plans`), plus one section that says how many skills are hidden and how to reach them:
+
+```xml
+<skill_router>
+52 skills are installed but not listed here: dart-*, docx, drawio-skill, ego-browser, … (+40 more).
+Use the skill tool — skill({action:"search", query:"…"}) finds one, skill({action:"list"}) shows all,
+skill({action:"load", name}) returns the path to read.
+</skill_router>
+```
+
+The tool itself:
+
+| Call | Result |
+|---|---|
+| `skill({action:"search", query:"表格"})` | ranked matches, best first: `- xlsx — /path/SKILL.md — Create and edit spreadsheets.` |
+| `skill({action:"list"})` | every skill name, grouped by source |
+| `skill({action:"load", name:"xlsx"})` | `<skill name="xlsx" location="/path/SKILL.md" baseDir="…" />` — the model then reads that file |
+
+`load` returns a path rather than the file body on purpose: the path is a handful of tokens, the body can be thousands, and Pi's own skill loading works the same way.
+
+Search is bilingual out of the box. A Chinese query is tokenized into 2-grams, mapped to English terms through a built-in alias table (`表格 → spreadsheet xlsx`, `幻灯片 → slide presentation pptx`, `调试 → debug`), and scored against skill names, tags and descriptions. `~/.pi/agent/skill-router.json` extends the table with your own aliases.
+
+## Chat window
+
+You do not need the model to find a skill for you:
+
+```
+/skills                     every skill, `*` marks the ones in the prompt
+/skills search 表格         ranked matches, hidden skills included
+/skills stats               what is listed, what is hidden, what was loaded
+/skills reload              re-read the config file
+/skills init                write a starter config file
+```
+
+`/skill:name` keeps working for hidden skills — the host resolves skill commands against the installed set, not against the prompt.
+
+## Configuration
+
+`~/.pi/agent/skill-router.json` (or `$PI_CODING_AGENT_DIR/skill-router.json`; `$PI_SKILL_ROUTER_CONFIG` points anywhere). Every field is optional — `/skills init` writes a starter file.
+
+```json
+{
+  "enabled": true,
+  "alwaysList": ["brainstorming", "systematic-debugging", "writing-plans"],
+  "alwaysListPatterns": ["dart-*"],
+  "alwaysHide": ["fluffy-*"],
+  "listAllBelow": 12,
+  "maxSearchResults": 5,
+  "aliases": { "报表": "report spreadsheet" }
+}
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | `false` disables routing entirely — every skill goes back into the prompt |
+| `alwaysList` | the five names above | skills kept in the prompt; names that are not installed are ignored |
+| `alwaysListPatterns` | `[]` | glob patterns over skill names (`"dart-*"`), case-insensitive |
+| `alwaysHide` | `[]` | glob patterns that never enter the prompt, even if listed |
+| `listAllBelow` | `12` | below this many installed skills, everything is listed and routing does nothing |
+| `maxSearchResults` | `5` | default number of `search` hits |
+| `aliases` | `{}` | extra query → terms entries, merged over the built-in table |
+| `debug` | `false` | log the listed/hidden split to stderr each turn |
+
+Arrays replace the default, objects merge over it, and a field with the wrong type falls back to its default with a warning instead of breaking the session.
+
+### Picking what stays
+
+- Keep skills that must fire *before* the model knows what it is doing: `brainstorming`, `systematic-debugging`, `test-driven-development`. A hidden skill can only be found once a search happens, and a model that is not looking will not search.
+- Hide the bulky, task-specific ones: documents, PDFs, spreadsheets, diagrams, `dart-*`, `flutter-*`.
+- Anything you invoke yourself with `/skill:name` can be hidden — the slash command never needed the prompt entry.
+
+## Cost
+
+The router does no file IO per turn: `before_agent_start` only copies and partitions an array it already has. Tag reading happens once, on the first `search`, limited to the first 4KB of each `SKILL.md`, and cached by path and mtime.
+
+On a 57-skill machine: 4.8K tokens of skill listing becomes roughly 1.0K, plus about 60 tokens for the tool definition. `/skills stats` shows the live numbers.
+
+## Compatibility
+
+- Pi `1.7.0` or newer; Node `>=22.19`.
+- No runtime dependencies. `typebox`, `@earendil-works/pi-ai`, `@earendil-works/pi-coding-agent` and `@earendil-works/pi-tui` come from the host.
+- Does not touch `/skill:` expansion, frontmatter semantics, or your skill files.
+- Removing it restores the previous prompt: nothing is written outside your config file.
+
+## License
+
+MIT
