@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.5.0]
 
 Answering a second review of 0.4.0, then a follow-up on the plugin's own cost and on when its banner appears. The theme is: a search that returns nothing is worse than a search that returns too much — and a router that taxes every turn has to keep its own bill small.
 
