@@ -30,6 +30,37 @@ describe("tokenize", () => {
 	});
 });
 
+
+describe("tokenize regressions", () => {
+	it("folds accents so café meets cafe", () => {
+		expect(tokenize("café")).toEqual(["cafe"]);
+		expect(tokenize("résumé")).toEqual(["resume"]);
+		expect(tokenize("naïve")).toEqual(["naive"]);
+	});
+
+	it("splits an acronym from the word that follows it", () => {
+		expect(tokenize("HTTPServer")).toEqual(["http", "server"]);
+	});
+
+	it("keeps digits attached to the word they belong to", () => {
+		expect(tokenize("i18n")).toEqual(["i18n"]);
+		expect(tokenize("x2024")).toEqual(["x2024"]);
+	});
+});
+
+describe("expandQuery regressions", () => {
+	it("tokenizes alias values instead of scoring them as one word", () => {
+		const query = expandQuery("code review", { "code review": ["peer review", "tl;dr"] });
+		expect(query.tokens).toContain("peer");
+		expect(query.tokens).toContain("review");
+		expect(query.tokens).toContain("tl");
+		expect(query.tokens).toContain("dr");
+	});
+
+	it("keeps an alias value with digits whole", () => {
+		expect(expandQuery("localize", { localize: ["i18n"] }).tokens).toContain("i18n");
+	});
+});
 describe("expandQuery", () => {
 	it("appends English tokens for a matched alias key", () => {
 		const query = expandQuery("单元测试", BUILTIN_ALIASES);

@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 
 /** Routing policy for the plugin. Everything here can be set by the user in `skill-lazy.json`. */
 export interface RouterConfig {
@@ -46,9 +47,17 @@ export const DEFAULT_CONFIG: RouterConfig = {
 };
 
 /** Locate the config file: `PI_SKILL_LAZY_CONFIG` wins, otherwise `<agentDir>/skill-lazy.json`. */
+/**
+ * Locate the config file: `PI_SKILL_LAZY_CONFIG` wins, otherwise `<agentDir>/skill-lazy.json`.
+ * An override is expanded (`~`) and made absolute, so it means the same file from any cwd.
+ */
 export function resolveConfigPath(agentDir: string): string {
 	const override = process.env["PI_SKILL_LAZY_CONFIG"];
-	return override && override.length > 0 ? override : join(agentDir, "skill-lazy.json");
+	if (!override || override.length === 0) return join(agentDir, "skill-lazy.json");
+	// Left alone, `~/x.json` is a literal directory called `~` and `x.json` is whatever the cwd
+	// happens to be: the first writes a stray folder, the second silently reads nothing.
+	const expanded = override === "~" ? homedir() : override.startsWith("~/") ? join(homedir(), override.slice(2)) : override;
+	return resolve(expanded);
 }
 
 function isStringArray(value: unknown): value is string[] {

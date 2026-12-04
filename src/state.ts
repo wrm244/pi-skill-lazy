@@ -28,6 +28,11 @@ export interface RouterState {
 	loaded: Map<string, number>;
 	/** Why the config file was rejected, so `/skills stats` can show it instead of hiding it. */
 	configError?: string;
+	/**
+	 * Whether the host actually exposes the `skill` tool this session. `undefined` means it was
+	 * never checked; `false` means routing is a no-op because nothing can reach a hidden skill.
+	 */
+	toolActive?: boolean;
 }
 
 /** Build the initial state for one session. */
@@ -60,5 +65,8 @@ export function invalidateCatalog(state: RouterState): void {
 export function currentCatalog(state: RouterState): Catalog | undefined {
 	if (state.catalog) return state.catalog;
 	if (state.skills.length === 0) return undefined;
-	return buildCatalog(state.skills, state.config);
+	// Keep what was built: the tool, the commands and the hint all ask for the catalog, and
+	// rebuilding it per caller is the same work three times over.
+	state.catalog = buildCatalog(state.skills, state.config);
+	return state.catalog;
 }

@@ -1,5 +1,6 @@
 import type { Skill } from "@earendil-works/pi-coding-agent";
 import type { RouterConfig } from "./config.ts";
+import { escapeRegExp } from "./text.ts";
 
 /** How many skills are promoted into the prompt when `alwaysList` matches nothing. */
 const PROMOTE_COUNT = 3;
@@ -29,10 +30,6 @@ export interface Catalog {
 	 * the prompt anyway, so the model is never left with zero visible skills.
 	 */
 	promoted?: Skill[];
-}
-
-function escapeRegExp(text: string): string {
-	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /** Match a skill name against a `*`-only glob. Every other character is literal. */

@@ -4,7 +4,7 @@ import type { Skill } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
 import { applyRouting } from "../src/apply.ts";
 import { DEFAULT_CONFIG, type RouterConfig } from "../src/config.ts";
-import { createState, invalidateCatalog } from "../src/state.ts";
+import { createState, currentCatalog, invalidateCatalog } from "../src/state.ts";
 
 vi.mock("node:fs", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("node:fs")>();
@@ -164,4 +164,51 @@ describe("applyRouting", () => {
 
 		expect(second).toBe(first);
 	});
+
+describe("applyRouting regressions", () => {
+	it("recognises its own filtered list by content when the host copied it", () => {
+		const state = stateWith();
+		const options = makeEvent(makeSkills()).systemPromptOptions as { skills?: Skill[]; sections?: Record<string, string> };
+		applyRouting(state, options);
+
+		// The host rebuilds its list every turn, so what comes back is a copy and never the array
+		// this plugin wrote. Content is the only thing that can tell the two apart.
+		const filtered = [...(options.skills as Skill[])];
+		invalidateCatalog(state);
+		applyRouting(state, { skills: filtered, sections: {} });
+
+		expect(state.skills).toHaveLength(30);
+		expect(state.catalog?.hidden).toHaveLength(25);
+	});
+
+	it("rebuilds when a skill stops being invocable", () => {
+		const skills = makeSkills();
+		const state = stateWith();
+		const first = applyRouting(state, { skills: [...skills], sections: {} });
+		const changed = skills.map((skill) =>
+			skill.name === ALWAYS[0] ? { ...skill, disableModelInvocation: true } : skill,
+		);
+		const second = applyRouting(state, { skills: changed, sections: {} });
+
+		expect(second).not.toBe(first);
+		expect(second?.listed.map((skill) => skill.name)).not.toContain(ALWAYS[0]);
+	});
+
+	it("leaves the prompt alone when the skill tool is not active", () => {
+		const event = makeEvent(makeSkills());
+		const before = JSON.stringify(event);
+
+		expect(applyRouting(stateWith(), event.systemPromptOptions, false)).toBeUndefined();
+		expect(JSON.stringify(event)).toBe(before);
+	});
+
+	it("keeps the catalog it builds on demand", () => {
+		const state = stateWith();
+		state.skills = makeSkills();
+
+		const built = currentCatalog(state);
+		expect(state.catalog).toBe(built);
+		expect(currentCatalog(state)).toBe(built);
+	});
+});
 });

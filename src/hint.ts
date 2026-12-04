@@ -10,6 +10,15 @@ import { currentCatalog, type RouterState } from "./state.ts";
  */
 const HINT_MIN_SCORE = 8;
 
+
+/**
+ * How much of the prompt is searched.
+ *
+ * A pasted log or a whole file is thousands of words, and scoring all of them costs a full pass
+ * per turn for a result nobody asked for. A hint is about what the request is, which is in its
+ * first sentences.
+ */
+const HINT_PROMPT_LIMIT = 500;
 /** One skill named in a hint, plus the message that carries it. */
 export interface PromptHint {
 	skillName: string;
@@ -32,7 +41,13 @@ export function buildPromptHint(state: RouterState, text: string): PromptHint | 
 	if (!catalog || catalog.hidden.length === 0) return undefined;
 
 	const aliases = effectiveAliases(state.config.aliases);
-	const [best] = searchSkills(catalog.hidden, prompt, { max: 1, aliases });
+	const [best] = searchSkills(catalog.hidden, prompt.slice(0, HINT_PROMPT_LIMIT), {
+		max: 1,
+		aliases,
+		// Frontmatter tags are part of what a skill is about, and the tool search already reads
+		// them; a hint that ignored them would stay silent for the skills that need it most.
+		tagsOf: (skill) => state.tags.get(skill),
+	});
 	if (!best || best.score < HINT_MIN_SCORE) return undefined;
 	return { skillName: best.skill.name, text: renderHint(best.skill) };
 }

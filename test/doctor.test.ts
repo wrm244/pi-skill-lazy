@@ -47,6 +47,14 @@ describe("renderDoctor", () => {
 		expect(renderDoctor(state)).toContain("routing: inactive (disabled in config)");
 	});
 
+
+	it("says routing is inactive when the host does not expose the skill tool", () => {
+		const state = stateWith();
+		state.skills = SKILLS;
+		state.toolActive = false;
+
+		expect(renderDoctor(state)).toContain("routing: inactive (the skill tool is not active");
+	});
 	it("says routing is inactive when everything fits below listAllBelow", () => {
 		const state = stateWith({ listAllBelow: 50 });
 		state.skills = SKILLS;

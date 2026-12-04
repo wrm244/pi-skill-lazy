@@ -49,9 +49,15 @@ export default function skillRouter(pi: ExtensionAPI): void {
 		return state;
 	};
 
+	// The tool has to be declared before any event fires and `defaultActive` is fixed at
+	// declaration, so the config is read here instead of on the first turn: with `enabled: false`
+	// the tool has to stay out of the prompt rather than advertise a router that will not answer.
+	const declared = ensure();
+
 	pi.registerTool({
 		name: "skill",
 		label: "Skill Router",
+		defaultActive: declared.config.enabled,
 		description:
 			"Find an installed skill that is not listed in the system prompt: search by task, file type, language, or part of a name, then get the path to read.",
 		promptSnippet: "skill — search, list, or locate any installed skill, listed or not",
@@ -116,6 +122,7 @@ export default function skillRouter(pi: ExtensionAPI): void {
 			const promptOptions = ctx.getSystemPromptOptions?.();
 			if (promptOptions?.skills) seedSkills(deps.state, promptOptions.skills);
 			const { subcommand } = parseSkillsCommand(args);
+			deps.state.toolActive = pi.getActiveTools().includes("skill");
 			let text = runSkillsCommand(deps, args);
 			if (subcommand === "doctor") {
 				text += `\n${versionLine(readPluginVersion(), await fetchLatestVersion("pi-skill-lazy"))}`;
@@ -138,7 +145,11 @@ export default function skillRouter(pi: ExtensionAPI): void {
 	pi.on("before_agent_start", (event, ctx) => {
 		const current = ensure((message) => ctx.ui.notify(`skill-lazy: ${message}`, "warning"));
 		const prompt = event.messageType === "user" ? event.prompt : "";
-		const catalog = applyRouting(current, event.systemPromptOptions);
+		// A `--tools` / `--exclude-tools` run can leave the tool undeclared, and a prompt that tells
+		// the model to call a tool it does not have is worse than listing every skill.
+		const toolActive = pi.getActiveTools().includes("skill");
+		current.toolActive = toolActive;
+		const catalog = applyRouting(current, event.systemPromptOptions, toolActive);
 
 		if (catalog && ctx.hasUI && !startupShown) {
 			startupShown = true;

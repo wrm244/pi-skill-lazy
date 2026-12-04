@@ -5,6 +5,7 @@ import { writeDefaultConfig } from "./config.ts";
 import { renderDoctor } from "./doctor.ts";
 import { searchSkills } from "./search.ts";
 import { currentCatalog, type RouterState } from "./state.ts";
+import { truncate } from "./text.ts";
 
 /** Everything a command needs, injected so the handlers stay testable. */
 export interface CommandDeps {
@@ -15,10 +16,6 @@ export interface CommandDeps {
 
 const DESCRIPTION_WIDTH = 70;
 
-function truncate(text: string): string {
-	const single = text.replace(/\s+/g, " ").trim();
-	return single.length <= DESCRIPTION_WIDTH ? single : `${single.slice(0, DESCRIPTION_WIDTH - 1)}…`;
-}
 
 /** How many skills one `/skills` listing prints before it points at search instead. */
 const MAX_SUMMARY_NAMES = 120;
@@ -40,7 +37,7 @@ export function handleSkillsSummary(deps: CommandDeps): string {
 		for (const skill of group.skills) {
 			if (shown >= MAX_SUMMARY_NAMES) break;
 			const star = listedNames.has(skill.name) ? "*" : " ";
-			lines.push(`${star} ${skill.name} — ${truncate(skill.description)}`);
+			lines.push(`${star} ${skill.name} — ${truncate(skill.description, DESCRIPTION_WIDTH)}`);
 			shown++;
 		}
 		if (lines.length === 0) continue;
@@ -67,7 +64,9 @@ export function handleSkillsSearch(deps: CommandDeps, query: string): string {
 	});
 	if (hits.length === 0) return `No skill matched "${text}". /skills lists every skill name.`;
 
-	return hits.map((hit) => `- ${hit.skill.name} — ${hit.skill.filePath} — ${truncate(hit.skill.description)}`).join("\n");
+	return hits
+		.map((hit) => `- ${hit.skill.name} — ${hit.skill.filePath} — ${truncate(hit.skill.description, DESCRIPTION_WIDTH)}`)
+		.join("\n");
 }
 
 /** What the router is doing right now. */

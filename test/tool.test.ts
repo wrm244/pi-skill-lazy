@@ -193,3 +193,16 @@ describe("executeSkillTool hardening", () => {
 		expect(text).not.toContain('name="odd"name');
 	});
 });
+
+describe("tool regressions", () => {
+	it("flags a spelling fallback in the search output", () => {
+		const text = formatSearchHits([{ skill: xlsx, score: 0, fuzzy: true }]);
+		expect(text).toContain("similar spelling");
+	});
+
+	it("counts a load that matched part of a name", () => {
+		const state = makeState();
+		executeSkillTool(state, { action: "load", name: "doc" });
+		expect(state.loaded.get("docx")).toBe(1);
+	});
+});

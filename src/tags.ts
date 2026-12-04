@@ -89,27 +89,35 @@ function readHead(path: string, limit: number): string {
 }
 
 /**
- * Tags per skill file, read lazily and keyed by path + mtime.
+/**
+ * Tags per skill file, read lazily and keyed by path, mtime and size.
  *
- * Nothing is read until a search asks for tags, and `stat` failures return whatever was
- * cached (usually nothing) instead of throwing.
+ * Nothing is read until a search asks for tags, and `stat` failures return whatever was cached
+ * (usually nothing) instead of throwing: a file that vanished mid-session keeps its old tags for as
+ * long as the host still lists the skill, which is the staleness the catalog already has.
+ *
+ * Size is part of the key because a filesystem with coarse timestamps reports the same mtime for a
+ * file rewritten within one tick. A rewrite that keeps both the mtime and the byte count is still
+ * missed; catching it would mean reading the file on every search, which is the cost this cache
+ * exists to avoid.
  */
 export class TagCache {
-	private entries = new Map<string, { mtimeMs: number; tags: string[] }>();
+	private entries = new Map<string, { mtimeMs: number; size: number; tags: string[] }>();
 
 	get(skill: Skill): string[] {
 		const cached = this.entries.get(skill.filePath);
-		let mtimeMs: number;
+		let stamp: { mtimeMs: number; size: number };
 		try {
-			mtimeMs = statSync(skill.filePath).mtimeMs;
+			const stats = statSync(skill.filePath);
+			stamp = { mtimeMs: stats.mtimeMs, size: stats.size };
 		} catch {
 			return cached?.tags ?? [];
 		}
-		if (cached && cached.mtimeMs === mtimeMs) return cached.tags;
+		if (cached && cached.mtimeMs === stamp.mtimeMs && cached.size === stamp.size) return cached.tags;
 
 		try {
 			const tags = parseTagsFromFrontmatter(readHead(skill.filePath, HEAD_BYTES));
-			this.entries.set(skill.filePath, { mtimeMs, tags });
+			this.entries.set(skill.filePath, { ...stamp, tags });
 			return tags;
 		} catch {
 			return cached?.tags ?? [];

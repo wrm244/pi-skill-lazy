@@ -1,5 +1,5 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, loadConfig, mergeConfig, resolveConfigPath } from "../src/config.ts";
@@ -93,5 +93,25 @@ describe("loadConfig hardening", () => {
 			"listAllBelow must be an integer of at least 0",
 			"maxSearchResults must be an integer of at least 1",
 		]);
+	});
+});
+
+
+describe("resolveConfigPath hardening", () => {
+	const savedEnv = process.env["PI_SKILL_LAZY_CONFIG"];
+
+	afterEach(() => {
+		if (savedEnv === undefined) delete process.env["PI_SKILL_LAZY_CONFIG"];
+		else process.env["PI_SKILL_LAZY_CONFIG"] = savedEnv;
+	});
+
+	it("expands a leading ~ in PI_SKILL_LAZY_CONFIG", () => {
+		process.env["PI_SKILL_LAZY_CONFIG"] = "~/skill-lazy.json";
+		expect(resolveConfigPath("/some/agent/dir")).toBe(join(homedir(), "skill-lazy.json"));
+	});
+
+	it("makes a relative PI_SKILL_LAZY_CONFIG absolute", () => {
+		process.env["PI_SKILL_LAZY_CONFIG"] = "skill-lazy.json";
+		expect(resolveConfigPath("/some/agent/dir")).toBe(join(process.cwd(), "skill-lazy.json"));
 	});
 });

@@ -1,3 +1,4 @@
+import { escapeRegExp } from "./text.ts";
 import { hanPhrases, tokenize } from "./tokenize.ts";
 
 /** What a raw query turns into: tokens to score with, and CJK phrases worth extra weight. */
@@ -336,9 +337,6 @@ export const BUILTIN_ALIASES: Record<string, string[]> = {
  */
 const HAN = /\p{Script=Han}/u;
 
-function escapeRegExp(text: string): string {
-	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 /**
  * Does this query contain the alias key?
@@ -347,10 +345,20 @@ function escapeRegExp(text: string): string {
  * tokenizing Chinese words. Latin keys have to sit on word boundaries: plain substring
  * matching made "latest" fire the `test` alias and "guide" fire `ui`.
  */
+/** Compiled key patterns, kept because every search tests every key against the query. */
+const keyPatterns = new Map<string, RegExp>();
+const KEY_PATTERN_LIMIT = 1024;
+
 function matchesKey(query: string, key: string): boolean {
 	const lowered = key.toLowerCase();
 	if (HAN.test(lowered)) return query.includes(lowered);
-	return new RegExp(`(^|[^a-z0-9])${escapeRegExp(lowered)}([^a-z0-9]|$)`, "i").test(query);
+	let pattern = keyPatterns.get(lowered);
+	if (!pattern) {
+		pattern = new RegExp(`(^|[^a-z0-9])${escapeRegExp(lowered)}([^a-z0-9]|$)`, "i");
+		if (keyPatterns.size >= KEY_PATTERN_LIMIT) keyPatterns.clear();
+		keyPatterns.set(lowered, pattern);
+	}
+	return pattern.test(query);
 }
 
 export function expandQuery(query: string, aliases: Record<string, string[]>): ExpandedQuery {
@@ -361,10 +369,13 @@ export function expandQuery(query: string, aliases: Record<string, string[]>): E
 	for (const [key, words] of Object.entries(aliases)) {
 		if (key.length === 0 || !matchesKey(query, key)) continue;
 		for (const word of words) {
-			const token = word.toLowerCase();
-			if (token.length === 0 || seen.has(token)) continue;
-			seen.add(token);
-			tokens.push(token);
+			// An alias value is a phrase as often as a word ("code review", "tl;dr"), and the text
+			// side is tokenized, so the value has to be tokenized the same way or it never matches.
+			for (const token of tokenize(word)) {
+				if (seen.has(token)) continue;
+				seen.add(token);
+				tokens.push(token);
+			}
 		}
 	}
 

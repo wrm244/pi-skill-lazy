@@ -11,12 +11,21 @@ function isCjk(char: string): boolean {
  * `\p{L}` rather than `A-Z`, because a skill named `Übersicht` or described in Russian is a
  * skill people will search for; accents are folded afterwards so `café` meets `cafe`.
  */
+/**
+ * Where a run of letters and digits changes case, so `buildCliApp` splits like `build-cli-app`.
+ *
+ * Only ASCII case changes split. An accented or non-Latin word stays whole, which is what lets
+ * `café` fold to `cafe` instead of being cut into `caf`, and digits never split, so `i18n` stays
+ * one token instead of becoming `18`.
+ */
+const CAMEL_BOUNDARY = /(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/u;
+
 function words(piece: string): string[] {
 	const parts = piece.match(/[\p{L}\p{N}]+/gu) ?? [];
 	const out: string[] = [];
 	for (const part of parts) {
 		// camelCase and PascalCase are how skills are named, so split them like hyphens.
-		for (const chunk of part.match(/[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\p{Lu}\p{Ll}+|\p{N}+|[^\p{Lu}\p{N}]+/gu) ?? []) {
+		for (const chunk of part.split(CAMEL_BOUNDARY)) {
 			const folded = chunk.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
 			if (folded.length >= 2) out.push(folded);
 		}

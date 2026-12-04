@@ -1,5 +1,25 @@
 # Changelog
 
+## [Unreleased]
+
+Answering a second review of 0.4.0. The theme is: a search that returns nothing is worse than a search that returns too much.
+
+- **Stop losing hits to the size of your install.** The floor a hit had to clear was applied to a score already discounted by how common the word is, so with 36 skills installed a word appearing in three descriptions scored 3.7 and was dropped: `fix authentication`, `authentication issue` and `how do I do authentication` all came back empty, and the spelling fallback then offered unrelated names. The floor now applies to the undiscounted score; idf still decides the order.
+- **Fix accent folding on words, not just names.** `café` tokenized to `caf` and `résumé` to `esume`, so `cafe` and `café` only met when one was a substring of the other. Words are split on ASCII case boundaries only, then folded, so `café` meets `cafe` and `i18n` stays whole.
+- **Tokenize alias values.** An alias value such as `"code review"` or `tl;dr` was compared as a single word, so it never fired. Values now go through the tokenizer.
+- **Let hints see tags.** The per-turn hint scored without reading `SKILL.md` tags, so a skill reachable only through its tags was never hinted.
+- **Stop the typo fallback from answering for short words.** `png` used to come back as `pdf`. The fallback now needs a four-letter word, allows one edit up to four letters and two beyond, refuses multi-word queries, and marks its hits as `similar spelling, not an exact match`.
+- **Treat a long description substring as a real match.** `auth` found nothing in a description containing `authentication`; a substring of four or more characters now counts as strong.
+- **Clamp `limit`.** A `limit` of 0, a negative number or `NaN` returns one hit instead of none or all.
+- **Do less work per prompt.** Skill text is tokenized once per skill and cached, the hint only looks at the first 500 characters of the prompt, alias patterns are compiled once, and the npm version check is cached per package.
+- **Deduplicate search results by name.** Two same-named skills from different sources no longer take two of the five result slots.
+- **Notice tag rewrites that keep the same timestamp.** The tag cache is keyed on modification time and size.
+- **Honour `~` and relative paths in `PI_SKILL_LAZY_CONFIG`.** A `~/skill-lazy.json` override used to be read as a literal `~` directory.
+- **Do not advertise a tool that is not there.** With `enabled: false` the `skill` tool is no longer declared at all, and when `--tools` or `--exclude-tools` keeps it from registering the plugin stops writing a `skill_lazy` section that tells the model to call it; `/skills doctor` reports `routing: inactive (the skill tool is not active)`.
+- **Recognise our own prompt edit by content.** The host hands back a copy of the array the plugin wrote, so an identity check never matched; the comparison now looks at the fields that matter, `baseDir` and `disableModelInvocation` included, and the catalog is reused when nothing changed.
+- **Count near-miss loads.** A `load` that resolved through a similar name now shows up in `/skills stats`.
+- **Share one `escapeRegExp` and one `truncate`** between the modules that each had a copy; truncation cuts on code points, so a description ending in an emoji is not cut in half.
+
 ## [0.4.0]
 
 Answering a review of 0.3.0. The theme is: a skill the model never hears about is a skill it cannot ask for.

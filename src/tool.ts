@@ -5,6 +5,7 @@ import { effectiveAliases } from "./aliases.ts";
 import { buildCatalog, type Catalog } from "./catalog.ts";
 import { searchSkills, type SearchHit } from "./search.ts";
 import type { RouterState } from "./state.ts";
+import { truncate } from "./text.ts";
 
 /** Description length kept per search hit, so ten hits stay cheap. */
 const MAX_DESCRIPTION = 120;
@@ -42,13 +43,6 @@ export const skillToolParameters = Type.Object({
 	),
 });
 
-function truncate(text: string, max = MAX_DESCRIPTION): string {
-	const single = text.replace(/\s+/g, " ").trim();
-	if (single.length <= max) return single;
-	// Slice on code points, so a description ending in an emoji is not cut in half.
-	const chars = Array.from(single);
-	return `${chars.slice(0, max - 1).join("")}…`;
-}
 
 /** Escape a value for use inside a double-quoted attribute of the pointer element. */
 function escapeAttr(text: string): string {
@@ -62,10 +56,15 @@ const MISS =
 export function formatSearchHits(hits: SearchHit[]): string {
 	if (hits.length === 0) return MISS;
 	const rows = hits.map(
-		(hit) => `- ${hit.skill.name} — ${hit.skill.filePath} — ${truncate(hit.skill.description)}`,
+		(hit) => `- ${hit.skill.name} — ${hit.skill.filePath} — ${truncate(hit.skill.description, MAX_DESCRIPTION)}`,
 	);
-	if (rows.length === 1) return `${rows[0]}\nRead that file with the read tool before following it.`;
-	return `${rows.join("\n")}\nRead the one that fits with the read tool; use action "load" for an exact name.`;
+	// A near spelling is a guess, and the model should hear that before it reads a file nobody
+	// asked for: "png" and "pdf" are one edit apart and nothing else about them agrees.
+	const note = hits.every((hit) => hit.fuzzy === true)
+		? "\nNothing matched those words; these names have a similar spelling, not an exact match."
+		: "";
+	if (rows.length === 1) return `${rows[0]}\nRead that file with the read tool before following it.${note}`;
+	return `${rows.join("\n")}\nRead the one that fits with the read tool; use action "load" for an exact name.${note}`;
 }
 
 /**
@@ -175,6 +174,8 @@ export function executeSkillTool(state: RouterState, params: SkillToolParams): S
 					})
 				: undefined;
 		if (near) {
+			// It is a load: the model is about to read this file, so `/skills stats` should count it.
+			state.loaded.set(near.skill.name, (state.loaded.get(near.skill.name) ?? 0) + 1);
 			const others = suggestions.filter((hit) => hit !== near).map((hit) => hit.skill.name);
 			const tail =
 				others.length > 0

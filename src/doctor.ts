@@ -29,6 +29,7 @@ export function versionLine(installed: string, latest: string | undefined): stri
 /** Why routing is not changing the prompt, when it is not. */
 function routingState(state: RouterState, catalog: ReturnType<typeof currentCatalog>): string {
 	if (!state.config.enabled) return "inactive (disabled in config)";
+	if (state.toolActive === false) return "inactive (the skill tool is not active: check --tools / --exclude-tools)";
 	if (!catalog) return "inactive (no skills loaded yet)";
 	if (catalog.degenerate) {
 		return `inactive (nothing to hide: ${catalog.all.length} skills, listAllBelow ${state.config.listAllBelow})`;

@@ -147,3 +147,54 @@ describe("editDistance", () => {
 		expect(editDistance("", "abc")).toBe(3);
 	});
 });
+
+describe("recall regressions", () => {
+	const auth = [0, 1, 2].map((index) => makeSkill(`auth-${index}`, "Handle authentication and login flows"));
+	const crowd = Array.from({ length: 33 }, (_, index) => makeSkill(`chore-${index}`, "A generic helper for everyday chores"));
+	const many = [...auth, ...crowd];
+
+	it("finds a skill from one rare word in its description, whatever else the query says", () => {
+		for (const query of ["authentication", "fix authentication", "authentication issue", "how do I do authentication"]) {
+			expect(searchSkills(many, query, opts).map((hit) => hit.skill.name)).toContain("auth-0");
+		}
+	});
+
+	it("keeps a four-character fragment of a description word", () => {
+		const skills = [makeSkill("signin", "Handle authentication flows"), ...fillers];
+		expect(searchSkills(skills, "auth", opts).map((hit) => hit.skill.name)).toContain("signin");
+	});
+
+	it("does not fuzzy-match a short unrelated word", () => {
+		expect(searchSkills(fixtures, "png", opts)).toEqual([]);
+	});
+
+	it("marks a spelling fallback so the caller knows it is not a real match", () => {
+		const hits = searchSkills(fixtures, "xlsz", opts);
+		expect(hits[0]?.skill.name).toBe("xlsx");
+		expect(hits[0]?.fuzzy).toBe(true);
+	});
+
+	it("clamps a nonsensical max to one hit", () => {
+		expect(searchSkills(fixtures, "skill", { ...opts, max: 0 })).toHaveLength(1);
+		expect(searchSkills(fixtures, "skill", { ...opts, max: -3 })).toHaveLength(1);
+		expect(searchSkills(fixtures, "skill", { ...opts, max: Number.NaN })).toHaveLength(1);
+	});
+});
+
+
+describe("duplicate names", () => {
+	const user = { ...makeSkill("xlsx", "Create and edit spreadsheets"), filePath: "/user/xlsx/SKILL.md" };
+	const project = { ...makeSkill("xlsx", "Create and edit spreadsheets"), filePath: "/project/xlsx/SKILL.md" };
+
+	it("returns one hit per skill name", () => {
+		const hits = searchSkills([user, project], "spreadsheet", opts);
+		expect(hits).toHaveLength(1);
+		expect(hits[0]?.skill.name).toBe("xlsx");
+	});
+
+	it("picks the same one whichever order the skills arrive in", () => {
+		const forward = searchSkills([user, project], "spreadsheet", opts).map((hit) => hit.skill.filePath);
+		const backward = searchSkills([project, user], "spreadsheet", opts).map((hit) => hit.skill.filePath);
+		expect(forward).toEqual(backward);
+	});
+});
