@@ -35,10 +35,9 @@ export function renderSkillSection(hidden: Skill[], sampleSize = DEFAULT_SAMPLE_
 	return (
 		`${names.length} skills are installed but not in this prompt: ${listed}. ` +
 		`Before improvising on a request that names a file type, library, language, format or workflow ` +
-		`(a spreadsheet, a Word or PDF file, slides, a diagram, Dart, Flutter), call ` +
-		`skill({action:"search", query:"<the user's own words>"}) — it searches every installed skill, ` +
-		`listed or not. If that returns nothing useful, call skill({action:"list"}). To open one: ` +
-		`skill({action:"load", name}) returns the path to read.`
+		`(a spreadsheet, a PDF, slides, a diagram, Dart), call ` +
+		`skill({action:"search", query:"<the user's own words>"}). If that finds nothing, call ` +
+		`skill({action:"list"}). skill({action:"load", name}) returns the path to read.`
 	);
 }
 

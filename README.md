@@ -32,14 +32,13 @@ The prompt keeps the skills you name in `alwaysList` (by default `brainstorming`
 <skill_lazy>
 52 skills are installed but not in this prompt: dart-add-unit-test, dart-build-cli-app, … docx,
 drawio-skill, ego-browser, … (+10 more). Before improvising on a request that names a file type,
-library, language, format or workflow (a spreadsheet, a Word or PDF file, slides, a diagram, Dart,
-Flutter), call skill({action:"search", query:"<the user's own words>"}) — it searches every
-installed skill, listed or not. If that returns nothing useful, call skill({action:"list"}). To
-open one: skill({action:"load", name}) returns the path to read.
+library, language, format or workflow (a spreadsheet, a PDF, slides, a diagram, Dart), call
+skill({action:"search", query:"<the user's own words>"}). If that finds nothing, call
+skill({action:"list"}). skill({action:"load", name}) returns the path to read.
 </skill_lazy>
 ```
 
-The names are printed in full up to 60 hidden skills and sampled after that, so the section stays around 400 tokens whether you have 20 skills or 200.
+The names are printed in full up to 60 hidden skills and sampled after that, so the section stays around 380 tokens whether you have 20 skills or 200. The tool's own rules are kept to the two the section cannot carry, and a budget test in `test/prompt.test.ts` fails if that cost creeps back.
 
 A request that clearly matches one of them also gets a single line added to that turn, once per skill per session:
 
@@ -66,14 +65,14 @@ Filler words are dropped and a hit has to match a name, a tag or a description w
 
 ## Startup banner
 
-Pi's own `[Skills]` panel lists everything in the agent directory, so it cannot say which skills the prompt kept. The plugin therefore posts one line above the first answer:
+Pi's own `[Skills]` panel lists everything in the agent directory, so it cannot say which skills the prompt kept. The plugin therefore posts one line as soon as the session opens, before anything is typed:
 
 ```
 [skill-lazy] 5 skills stay in the prompt; the other 52 of 57 are behind the skill tool.
 /skills lists all, /skills search <query> finds one.
 ```
 
-It appears once per session, in the transcript, and costs no prompt tokens — the model never sees it.
+It appears once per session, in the transcript, and costs no prompt tokens — the model never sees it. A resumed, forked or reloaded session keeps the banner it already has instead of repeating it. When the host's prompt lists no skills there is nothing to count yet, and the first turn posts the banner from the real catalog instead.
 
 ## Chat window
 
@@ -98,7 +97,7 @@ enabled: yes
 skills: 57 installed
 listed in prompt: 5
 hidden behind the skill tool: 52
-prompt section: 1624 chars (about 406 tokens)
+prompt section: 1529 chars (about 382 tokens)
 routing: active
 published: 0.3.0 (up to date)
 ```
@@ -147,7 +146,7 @@ When none of the names in `alwaysList` is installed, the three skills with the s
 
 The router does no file IO per turn: `before_agent_start` only copies and partitions an array it already has. Tag reading happens once, on the first `search`, limited to the first 4KB of each `SKILL.md`, and cached by path and mtime.
 
-On a 57-skill machine: 4.8K tokens of skill listing becomes roughly 0.8K (5 skills plus the section above), plus about 60 tokens for the tool definition — and the hidden names are still all readable, so the model can ask for one by name. `/skills stats` and `/skills doctor` show the live numbers.
+On a 57-skill machine: 4.8K tokens of skill listing becomes roughly 0.8K (5 skills plus the section above), plus about 195 tokens for the tool definition and its two rules — and the hidden names are still all readable, so the model can ask for one by name. `/skills stats` and `/skills doctor` show the live numbers.
 
 ## Compatibility
 

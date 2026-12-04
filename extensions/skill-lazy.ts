@@ -8,7 +8,14 @@ import { loadConfig, resolveConfigPath } from "../src/config.ts";
 import { readPluginVersion, versionLine } from "../src/doctor.ts";
 import { buildPromptHint } from "../src/hint.ts";
 import { fetchLatestVersion } from "../src/latest.ts";
+import {
+	routingCountsFromPrompt,
+	TOOL_DESCRIPTION,
+	TOOL_PROMPT_GUIDELINES,
+	TOOL_PROMPT_SNIPPET,
+} from "../src/prompt.ts";
 import { renderStartupNotice } from "../src/section.ts";
+import { hasCustomEntry } from "../src/session.ts";
 import { createState, invalidateCatalog, seedSkills, type RouterState } from "../src/state.ts";
 import { executeSkillTool, skillToolParameters, type SkillToolParams } from "../src/tool.ts";
 
@@ -34,7 +41,7 @@ function agentDir(): string {
 
 export default function skillRouter(pi: ExtensionAPI): void {
 	let state: RouterState | undefined;
-	/** The startup banner is posted once per session, after the first catalog exists. */
+	/** The startup banner is posted once per session, as soon as the session opens. */
 	let startupShown = false;
 	/** Hidden skills already hinted in this session, so the same tip is not repeated. */
 	const hinted = new Set<string>();
@@ -58,15 +65,9 @@ export default function skillRouter(pi: ExtensionAPI): void {
 		name: "skill",
 		label: "Skill Router",
 		defaultActive: declared.config.enabled,
-		description:
-			"Find an installed skill that is not listed in the system prompt: search by task, file type, language, or part of a name, then get the path to read.",
-		promptSnippet: "skill — search, list, or locate any installed skill, listed or not",
-		promptGuidelines: [
-			'When the user asks for something that names a file type, library, language, format or workflow no skill above covers (a spreadsheet, a Word or PDF file, slides, a diagram, Dart, Flutter), call the skill tool with action "search" and the user\'s own words before improvising.',
-			'If search returns nothing useful, call the skill tool with action "list" once rather than guessing.',
-			'Search and load a skill before starting work it covers, rather than working from memory.',
-			'Never guess a skill\'s contents from its name: use action "load", then read the returned file.',
-		],
+		description: TOOL_DESCRIPTION,
+		promptSnippet: TOOL_PROMPT_SNIPPET,
+		promptGuidelines: TOOL_PROMPT_GUIDELINES,
 		parameters: skillToolParameters,
 		async execute(_toolCallId, params) {
 			// The host validates arguments against the schema before this runs, so the cast only
@@ -139,7 +140,24 @@ export default function skillRouter(pi: ExtensionAPI): void {
 		state = undefined;
 		startupShown = false;
 		hinted.clear();
-		ensure((message) => ctx.ui.notify(`skill-lazy: ${message}`, "warning"));
+		const current = ensure((message) => ctx.ui.notify(`skill-lazy: ${message}`, "warning"));
+
+		// Entries outlive this plugin's own state: a resumed, forked or reloaded session still
+		// shows the banner it opened with, and a second one would only repeat it.
+		if (hasCustomEntry(ctx.sessionManager.getEntries(), STARTUP_TYPE)) {
+			startupShown = true;
+			return;
+		}
+		if (!ctx.hasUI || !current.config.enabled) return;
+		// A `--tools` / `--exclude-tools` run leaves nothing behind the banner's promise.
+		if (!pi.getActiveTools().includes("skill")) return;
+		// No `systemPromptOptions` this early, so the split is read back from the prompt the host
+		// has already built. When that lists no skills there is nothing to say yet, and the first
+		// turn posts the banner from the real catalog instead.
+		const counts = routingCountsFromPrompt(ctx.getSystemPrompt(), current.config);
+		if (!counts) return;
+		startupShown = true;
+		pi.appendEntry(STARTUP_TYPE, { text: renderStartupNotice(counts.listed, counts.hidden) });
 	});
 
 	pi.on("before_agent_start", (event, ctx) => {

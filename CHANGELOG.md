@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-Answering a second review of 0.4.0. The theme is: a search that returns nothing is worse than a search that returns too much.
+Answering a second review of 0.4.0, then a follow-up on the plugin's own cost and on when its banner appears. The theme is: a search that returns nothing is worse than a search that returns too much — and a router that taxes every turn has to keep its own bill small.
 
 - **Stop losing hits to the size of your install.** The floor a hit had to clear was applied to a score already discounted by how common the word is, so with 36 skills installed a word appearing in three descriptions scored 3.7 and was dropped: `fix authentication`, `authentication issue` and `how do I do authentication` all came back empty, and the spelling fallback then offered unrelated names. The floor now applies to the undiscounted score; idf still decides the order.
 - **Fix accent folding on words, not just names.** `café` tokenized to `caf` and `résumé` to `esume`, so `cafe` and `café` only met when one was a substring of the other. Words are split on ASCII case boundaries only, then folded, so `café` meets `cafe` and `i18n` stays whole.
@@ -19,6 +19,9 @@ Answering a second review of 0.4.0. The theme is: a search that returns nothing 
 - **Recognise our own prompt edit by content.** The host hands back a copy of the array the plugin wrote, so an identity check never matched; the comparison now looks at the fields that matter, `baseDir` and `disableModelInvocation` included, and the catalog is reused when nothing changed.
 - **Count near-miss loads.** A `load` that resolved through a similar name now shows up in `/skills stats`.
 - **Share one `escapeRegExp` and one `truncate`** between the modules that each had a copy; truncation cuts on code points, so a description ending in an emoji is not cut in half.
+- **Post the banner when the session opens.** It used to wait for the first `before_agent_start`, so a person who had typed nothing yet saw nothing. `session_start` now posts it immediately: the split is read back from the prompt the host has already built, because that event carries no `systemPromptOptions`. A session that already carries a banner — resumed, forked or reloaded — keeps the one it has, and when the prompt lists no skills the first turn still posts it from the real catalog.
+- **Stop paying twice for the same instruction.** The tool's four prompt rules restated the `skill_lazy` section's search, list and load calls, and the host adds them to the rules section on every turn. They are down to the two the section cannot carry, and the section's own wording is tighter: for 36 hidden skills the plugin's per-turn cost drops from 1689 to 1220 characters (about 422 to 305 tokens). A budget test fails if it creeps back.
+- **Describe the tool as it behaves.** The tool description claimed it finds skills "not listed in the system prompt", while search covers the listed ones too; it now says so, and is shorter.
 
 ## [0.4.0]
 
