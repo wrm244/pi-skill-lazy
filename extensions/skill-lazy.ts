@@ -80,6 +80,21 @@ export default function skillRouter(pi: ExtensionAPI): void {
 			};
 		},
 	});
+
+	// A `--tools` / `--exclude-tools` choice outranks config. The live tool set can only be read
+	// once an event fires — calling an action method during extension loading throws — so observe
+	// it on the first command or session and compare it with the config `defaultActive` used.
+	let toolManagedByConfig: boolean | undefined;
+	const observeToolState = (): void => {
+		if (toolManagedByConfig !== undefined) return;
+		toolManagedByConfig = declared.config.enabled === pi.getActiveTools().includes("skill");
+	};
+	const syncToolActive = (enabled: boolean): void => {
+		if (!toolManagedByConfig) return;
+		const active = pi.getActiveTools();
+		if (enabled && !active.includes("skill")) pi.setActiveTools([...active, "skill"]);
+		else if (!enabled && active.includes("skill")) pi.setActiveTools(active.filter((name) => name !== "skill"));
+	};
 	pi.registerEntryRenderer<{ text: string }>(ENTRY_TYPE, (entry, { expanded }, theme) => {
 		// Session files outlive code: an entry from an older version may lack `text`.
 		const data = entry.data as { text?: unknown } | undefined;
@@ -102,6 +117,7 @@ export default function skillRouter(pi: ExtensionAPI): void {
 		getArgumentCompletions: (prefix) =>
 			SUBCOMMANDS.filter((value) => value.startsWith(prefix)).map((value) => ({ value, label: value })),
 		handler: async (args, ctx) => {
+			observeToolState();
 			const deps: CommandDeps = {
 				get state() {
 					return ensure();
@@ -117,6 +133,7 @@ export default function skillRouter(pi: ExtensionAPI): void {
 					// partitions the real catalog again instead of this plugin's own output.
 					invalidateCatalog(current);
 					hinted.clear();
+					syncToolActive(config.enabled);
 				},
 			};
 			// A command can arrive before the first prompt; take the host's list so the counts are real.
@@ -136,11 +153,13 @@ export default function skillRouter(pi: ExtensionAPI): void {
 	});
 
 	pi.on("session_start", (_event, ctx) => {
+		observeToolState();
 		// A new session may have a new config file; drop everything derived from the old one.
 		state = undefined;
 		startupShown = false;
 		hinted.clear();
 		const current = ensure((message) => ctx.ui.notify(`skill-lazy: ${message}`, "warning"));
+		syncToolActive(current.config.enabled);
 
 		// Entries outlive this plugin's own state: a resumed, forked or reloaded session still
 		// shows the banner it opened with, and a second one would only repeat it.
@@ -183,7 +202,7 @@ export default function skillRouter(pi: ExtensionAPI): void {
 
 		// A model that never decides to search still reads a message aimed at its turn, so the
 		// likely skill is named once per session instead of only promised in the prompt.
-		const hint = buildPromptHint(current, prompt);
+		const hint = toolActive ? buildPromptHint(current, prompt) : undefined;
 		if (!hint || hinted.has(hint.skillName)) return;
 		hinted.add(hint.skillName);
 		if (current.config.debug) process.stderr.write(`[skill-lazy] hint=${hint.skillName}\n`);

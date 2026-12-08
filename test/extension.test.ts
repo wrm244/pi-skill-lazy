@@ -42,20 +42,35 @@ interface Appended {
 function harness(activeTools: string[] = ["read", "skill"]) {
 	const appended: Appended[] = [];
 	const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+	const commands = new Map<string, (args: string, ctx: unknown) => unknown>();
 	const tools: { name: string; defaultActive?: boolean }[] = [];
+	const setCalls: string[][] = [];
+	let currentTools = [...activeTools];
+	let loading = true;
 	const pi = {
 		registerTool: (tool: { name: string; defaultActive?: boolean }) => tools.push(tool),
 		registerEntryRenderer: () => {},
-		registerCommand: () => {},
+		registerCommand: (name: string, command: { handler: (args: string, ctx: unknown) => unknown }) =>
+			commands.set(name, command.handler),
 		on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) => handlers.set(event, handler),
 		appendEntry: (customType: string, data: unknown) => appended.push({ customType, data }),
-		getActiveTools: () => activeTools,
+		getActiveTools: () => {
+			if (loading) throw new Error("Extension runtime not initialized");
+			return currentTools;
+		},
+		setActiveTools: (names: string[]) => {
+			if (loading) throw new Error("Extension runtime not initialized");
+			currentTools = [...names];
+			setCalls.push([...names]);
+		},
 	} as unknown as ExtensionAPI;
 	skillRouter(pi);
+	loading = false;
 	const start = (event: Record<string, unknown>, ctx: Record<string, unknown>) => handlers.get("session_start")!(event, ctx);
 	const turn = (event: Record<string, unknown>, ctx: Record<string, unknown>) =>
 		handlers.get("before_agent_start")!(event, ctx);
-	return { appended, tools, start, turn };
+	const command = (args: string, ctx: Record<string, unknown>) => commands.get("skills")!(args, ctx);
+	return { appended, tools, setCalls, start, turn, command };
 }
 
 function ctxWith(prompt: string, entries: unknown[] = []): Record<string, unknown> {
@@ -138,4 +153,55 @@ describe("startup banner", () => {
 		expect(banners(appended)).toEqual([]);
 		expect(tools[0]?.defaultActive).toBe(false);
 	});
+
+describe("config reload", () => {
+	it("activates the skill tool when routing is re-enabled", async () => {
+		writeFileSync(join(configDir, "config.json"), JSON.stringify({ enabled: false }));
+		const { setCalls, command, turn } = harness(["read"]);
+		writeFileSync(join(configDir, "config.json"), JSON.stringify({ enabled: true }));
+
+		await command("reload", ctxWith(""));
+		expect(setCalls).toEqual([["read", "skill"]]);
+
+		const event = turnEvent();
+		await turn(event, ctxWith(""));
+		const options = event.systemPromptOptions as { skills: Skill[] };
+		expect(options.skills.map((skill) => skill.name)).toEqual(ALWAYS);
+	});
+
+	it("deactivates the skill tool when routing is switched off", async () => {
+		const { setCalls, command, turn } = harness();
+		writeFileSync(join(configDir, "config.json"), JSON.stringify({ enabled: false }));
+
+		await command("reload", ctxWith(""));
+		expect(setCalls).toEqual([["read"]]);
+
+		const event = turnEvent();
+		await turn(event, ctxWith(""));
+		const options = event.systemPromptOptions as { skills: Skill[] };
+		expect(options.skills).toHaveLength(NAMES.length);
+	});
+
+	it("keeps an explicit tool choice across config reload", async () => {
+		const excluded = harness(["read"]);
+		writeFileSync(join(configDir, "config.json"), JSON.stringify({ enabled: false }));
+		await excluded.command("reload", ctxWith(""));
+		expect(excluded.setCalls).toEqual([]);
+
+		writeFileSync(join(configDir, "config.json"), JSON.stringify({ enabled: false }));
+		const forced = harness(["read", "skill"]);
+		writeFileSync(join(configDir, "config.json"), JSON.stringify({ enabled: true }));
+		await forced.command("reload", ctxWith(""));
+		expect(forced.setCalls).toEqual([]);
+	});
+});
+
+describe("tool-less turns", () => {
+	it("does not suggest calling a tool the host did not declare", async () => {
+		const event = turnEvent();
+		event.prompt = "filler";
+		const result = await harness(["read"]).turn(event, ctxWith(""));
+		expect(result).toBeUndefined();
+	});
+});
 });

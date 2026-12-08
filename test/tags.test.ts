@@ -1,4 +1,4 @@
-import { mkdtempSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdtempSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Skill } from "@earendil-works/pi-coding-agent";
@@ -71,16 +71,13 @@ describe("TagCache", () => {
 	});
 
 
-	it("notices a rewrite that keeps the same mtime", () => {
+	it("keeps tags stable until clear() even when the file changes", () => {
 		const cache = new TagCache();
-		const skill = skillAt("same-stamp", "---\ntags: [one]\n---\nbody");
-		const stamp = new Date(1_700_000_000_000);
-		utimesSync(skill.filePath, stamp, stamp);
+		const skill = skillAt("rewrite", "---\ntags: [one]\n---\nbody");
 		expect(cache.get(skill)).toEqual(["one"]);
-
-		// Same mtime, longer file: only the size can tell the two writes apart.
 		writeFileSync(skill.filePath, "---\ntags: [two]\n---\nbody and more", "utf8");
-		utimesSync(skill.filePath, stamp, stamp);
+		expect(cache.get(skill)).toEqual(["one"]);
+		cache.clear();
 		expect(cache.get(skill)).toEqual(["two"]);
 	});
 });

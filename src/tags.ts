@@ -1,4 +1,4 @@
-import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, openSync, readSync } from "node:fs";
 import type { Skill } from "@earendil-works/pi-coding-agent";
 
 /** Frontmatter keys whose values are usable as search tags. */
@@ -89,39 +89,29 @@ function readHead(path: string, limit: number): string {
 }
 
 /**
-/**
- * Tags per skill file, read lazily and keyed by path, mtime and size.
+ * Tags per skill file, read lazily and keyed by path.
  *
- * Nothing is read until a search asks for tags, and `stat` failures return whatever was cached
- * (usually nothing) instead of throwing: a file that vanished mid-session keeps its old tags for as
- * long as the host still lists the skill, which is the staleness the catalog already has.
- *
- * Size is part of the key because a filesystem with coarse timestamps reports the same mtime for a
- * file rewritten within one tick. A rewrite that keeps both the mtime and the byte count is still
- * missed; catching it would mean reading the file on every search, which is the cost this cache
- * exists to avoid.
+ * The host owns the skill list for a session and does not re-read SKILL.md on every turn, so a
+ * path-only cache stays as fresh as the rest of the catalog. Missing or unreadable files are
+ * cached as empty too: a vanished skill must not cost a stat on every turn. `/skills reload`
+ * clears the cache when the host's own list is refreshed.
  */
 export class TagCache {
-	private entries = new Map<string, { mtimeMs: number; size: number; tags: string[] }>();
+	private entries = new Map<string, string[]>();
 
 	get(skill: Skill): string[] {
 		const cached = this.entries.get(skill.filePath);
-		let stamp: { mtimeMs: number; size: number };
-		try {
-			const stats = statSync(skill.filePath);
-			stamp = { mtimeMs: stats.mtimeMs, size: stats.size };
-		} catch {
-			return cached?.tags ?? [];
-		}
-		if (cached && cached.mtimeMs === stamp.mtimeMs && cached.size === stamp.size) return cached.tags;
+		if (cached) return cached;
 
+		let tags: string[] = [];
 		try {
-			const tags = parseTagsFromFrontmatter(readHead(skill.filePath, HEAD_BYTES));
-			this.entries.set(skill.filePath, { ...stamp, tags });
-			return tags;
+			tags = parseTagsFromFrontmatter(readHead(skill.filePath, HEAD_BYTES));
 		} catch {
-			return cached?.tags ?? [];
+			// Keep the empty list: a file that vanished mid-session keeps the staleness the
+			// catalog already has, without paying for a stat on every turn.
 		}
+		this.entries.set(skill.filePath, tags);
+		return tags;
 	}
 
 	clear(): void {

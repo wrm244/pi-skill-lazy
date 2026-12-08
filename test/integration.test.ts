@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 import { applyRouting } from "../src/apply.ts";
 import { DEFAULT_CONFIG, type RouterConfig } from "../src/config.ts";
 import { createState, currentCatalog, invalidateCatalog } from "../src/state.ts";
+import { buildPromptHint } from "../src/hint.ts";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 vi.mock("node:fs", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("node:fs")>();
@@ -209,6 +212,27 @@ describe("applyRouting regressions", () => {
 		const built = currentCatalog(state);
 		expect(state.catalog).toBe(built);
 		expect(currentCatalog(state)).toBe(built);
+	});
+
+	it("reads frontmatter tags only once across turns", () => {
+		const dir = fs.mkdtempSync(join(tmpdir(), "skill-lazy-hint-"));
+		const file = join(dir, "SKILL.md");
+		fs.writeFileSync(file, "---\ntags: [ledger]\n---\nbody", "utf8");
+		const tagged = { ...makeSkill("hidden-ledger"), filePath: file, baseDir: dir };
+		const skills = [...ALWAYS.map(makeSkill), tagged, ...makeSkills(30).slice(ALWAYS.length + 1)];
+		const state = stateWith();
+		applyRouting(state, { skills, sections: {} });
+
+		vi.mocked(fs.statSync).mockClear();
+		vi.mocked(fs.openSync).mockClear();
+		buildPromptHint(state, "ledger");
+		const opens = vi.mocked(fs.openSync).mock.calls.length;
+		expect(opens).toBeGreaterThan(0);
+		expect(vi.mocked(fs.statSync)).not.toHaveBeenCalled();
+
+		buildPromptHint(state, "ledger");
+		expect(vi.mocked(fs.statSync)).not.toHaveBeenCalled();
+		expect(vi.mocked(fs.openSync)).toHaveBeenCalledTimes(opens);
 	});
 });
 });

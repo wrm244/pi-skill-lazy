@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+Answering a review of the plugin's own per-turn cost and of the code around it. The theme is: work the host already did should not be repeated every turn.
+
+- **Stop stat'ing every skill on every tag lookup.** The tag cache was validated against mtime and size on each read, so a turn with 300 hidden skills made 300 `stat` calls. The host owns the skill list for a session and does not re-read `SKILL.md` per turn, so the cache is keyed by path and cleared by `/skills reload`, which is when the host's own list is refreshed.
+- **Let config manage the tool when the user did not.** `/skills config enabled=false` used to leave the `skill` tool registered until the next session, and turning routing back on could not declare a tool the host had not been told about. The plugin now compares `getActiveTools()` with the config's `defaultActive` once the host is live, and only adjusts the set when the two agree — a `--tools` / `--exclude-tools` choice still wins.
+- **Do not spend a hint on a tool that is not there.** The per-turn hint is skipped when the `skill` tool is inactive, so the prompt is not told to call something it cannot.
+
 ## [0.5.0]
 
 Answering a second review of 0.4.0, then a follow-up on the plugin's own cost and on when its banner appears. The theme is: a search that returns nothing is worse than a search that returns too much — and a router that taxes every turn has to keep its own bill small.
