@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.5.1]
 
 Answering a review of the search path and of the code around it. The theme is: a search that rescored every installed skill on every turn was paying for the catalog, not for the question.
 
