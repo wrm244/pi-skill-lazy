@@ -60,6 +60,7 @@ export function handleSkillsSearch(deps: CommandDeps, query: string): string {
 	const hits = searchSkills(catalog.all, text, {
 		max: Math.min(20, Math.max(1, state.config.maxSearchResults)),
 		aliases: effectiveAliases(state.config.aliases),
+		index: state.searchIndex,
 		tagsOf: (skill) => state.tags.get(skill),
 	});
 	if (hits.length === 0) return `No skill matched "${text}". /skills lists every skill name.`;

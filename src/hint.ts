@@ -46,6 +46,7 @@ export function buildPromptHint(state: RouterState, text: string): PromptHint | 
 		aliases,
 		// Frontmatter tags are part of what a skill is about, and the tool search already reads
 		// them; a hint that ignored them would stay silent for the skills that need it most.
+		index: state.searchIndex,
 		tagsOf: (skill) => state.tags.get(skill),
 	});
 	if (!best || best.score < HINT_MIN_SCORE) return undefined;

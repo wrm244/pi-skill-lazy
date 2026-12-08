@@ -144,7 +144,24 @@ When none of the names in `alwaysList` is installed, the three skills with the s
 
 ## Cost
 
-The router does no file IO per turn: `before_agent_start` only copies and partitions an array it already has. Tag reading happens once, on the first `search`, limited to the first 4KB of each `SKILL.md`, and cached by path and mtime.
+The router does no file IO per turn: `before_agent_start` only copies and partitions an array it already has. Tag reading happens on the first search or prompt hint that needs it, limited to the first 4KB of each `SKILL.md`, cached by path, and capped at the first 300 skills. That first search also builds a token index over names, tags and descriptions (about 3ms for 300 skills); every later turn scores only the skills the index says can match instead of the whole catalog, so a turn costs what the query reaches, not what is installed. The index and all tag state clear on `/skills reload`.
+
+`bench/turn.mjs` measures one turn (routing plus the prompt hint) on a synthetic catalog, and can A/B a change against an older revision:
+
+```
+git worktree add /tmp/skill-lazy-base v0.5.0
+BASELINE_ROOT=/tmp/skill-lazy-base node bench/turn.mjs 21 110,300,1000
+```
+
+Against v0.5.0, p50 over 21 alternating rounds, one warm turn on a catalog where a prompt reaches every skill that shares a word with it (Node 24, M-series):
+
+| skills | before | after | warm speedup | first turn |
+| ------ | ------ | ----- | ------------ | ---------- |
+| 110 | 0.89 ms | 0.13 ms | 6.7x | 0.80x (index build) |
+| 300 | 2.19 ms | 0.20 ms | 10.9x | 0.82x (index build) |
+| 1000 | 14.7 ms | 0.48 ms | 30.6x | 1.14x |
+
+The old path rescored every skill on every turn, so its cost grew with what is installed. The index scores only what the query reaches, so a turn now stays under a millisecond past 1000 skills; the first search after a reload pays the index build once, and nothing after that does.
 
 On a 57-skill machine: 4.8K tokens of skill listing becomes roughly 0.8K (5 skills plus the section above), plus about 195 tokens for the tool definition and its two rules — and the hidden names are still all readable, so the model can ask for one by name. `/skills stats` and `/skills doctor` show the live numbers.
 

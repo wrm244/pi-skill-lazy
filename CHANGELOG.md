@@ -2,8 +2,10 @@
 
 ## [Unreleased]
 
-Answering a review of the plugin's own per-turn cost and of the code around it. The theme is: work the host already did should not be repeated every turn.
+Answering a review of the search path and of the code around it. The theme is: a search that rescored every installed skill on every turn was paying for the catalog, not for the question.
 
+- **Score matches, not the catalog.** Names, tags and descriptions are indexed once per catalog; every later turn looks up which skills one query token could reach and scores only those. One warm turn (routing plus the prompt hint) on a catalog where a prompt shares a word with many skills: 2.19ms to 0.20ms at 300 skills, 14.7ms to 0.48ms at 1000, and 0.89ms to 0.13ms at 110. The first search after a reload pays the index build (about 3ms per 300 skills) instead of paying it every turn. `bench/turn.mjs` reproduces the numbers and can A/B an older revision.
+- **Keep the search index and tag state honest.** Both are built for the catalog they belong to and dropped by `/skills reload`; tags are read for the first 300 skills, because past that the unindexed path had the same budget.
 - **Stop stat'ing every skill on every tag lookup.** The tag cache was validated against mtime and size on each read, so a turn with 300 hidden skills made 300 `stat` calls. The host owns the skill list for a session and does not re-read `SKILL.md` per turn, so the cache is keyed by path and cleared by `/skills reload`, which is when the host's own list is refreshed.
 - **Let config manage the tool when the user did not.** `/skills config enabled=false` used to leave the `skill` tool registered until the next session, and turning routing back on could not declare a tool the host had not been told about. The plugin now compares `getActiveTools()` with the config's `defaultActive` once the host is live, and only adjusts the set when the two agree — a `--tools` / `--exclude-tools` choice still wins.
 - **Do not spend a hint on a tool that is not there.** The per-turn hint is skipped when the `skill` tool is inactive, so the prompt is not told to call something it cannot.

@@ -1,5 +1,6 @@
 import type { Skill } from "@earendil-works/pi-coding-agent";
 import { buildCatalog, type Catalog } from "./catalog.ts";
+import { createSearchIndex, type SearchIndex } from "./search.ts";
 import type { RouterConfig } from "./config.ts";
 import { TagCache } from "./tags.ts";
 
@@ -22,6 +23,8 @@ export interface RouterState {
 	listedOut?: Skill[];
 	/** Catalog from the most recent prompt composition. */
 	catalog?: Catalog;
+	/** Token/tag index for the catalog's skills, invalidated with the catalog. */
+	searchIndex?: SearchIndex;
 	/** Lazily read frontmatter tags, cleared on `/skills reload`. */
 	tags: TagCache;
 	/** How often each skill was loaded through the `skill` tool. */
@@ -58,15 +61,20 @@ export function seedSkills(state: RouterState, skills: Skill[]): void {
 /** Forget everything derived from the config, so the next prompt rebuilds it. */
 export function invalidateCatalog(state: RouterState): void {
 	state.catalog = undefined;
+	state.searchIndex = undefined;
 	state.tags.clear();
 }
 
 /** The catalog for the current skills; built on demand before the first prompt runs. */
 export function currentCatalog(state: RouterState): Catalog | undefined {
-	if (state.catalog) return state.catalog;
+	if (state.catalog) {
+		if (!state.searchIndex && state.skills.length > 0) state.searchIndex = createSearchIndex(state.skills);
+		return state.catalog;
+	}
 	if (state.skills.length === 0) return undefined;
 	// Keep what was built: the tool, the commands and the hint all ask for the catalog, and
 	// rebuilding it per caller is the same work three times over.
 	state.catalog = buildCatalog(state.skills, state.config);
+	state.searchIndex = createSearchIndex(state.skills);
 	return state.catalog;
 }

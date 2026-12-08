@@ -1,7 +1,9 @@
 import type { Skill } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 import { BUILTIN_ALIASES } from "../src/aliases.ts";
-import { editDistance, scoreSkill, searchSkills } from "../src/search.ts";
+import { createSearchIndex, editDistance, scoreSkill, searchSkills } from "../src/search.ts";
+import { currentCatalog, createState, invalidateCatalog } from "../src/state.ts";
+import { DEFAULT_CONFIG } from "../src/config.ts";
 
 function makeSkill(name: string, description = ""): Skill {
 	return {
@@ -70,6 +72,34 @@ describe("searchSkills", () => {
 			},
 		});
 		expect(Array.isArray(broken)).toBe(true);
+	});
+});
+
+describe("search index", () => {
+	const queries = [
+		"xlsx",
+		"表格",
+		"skill xlsx",
+		"xlsxx",
+		"做个表，把数据填进去",
+		"code review",
+		"tdd",
+		"read this",
+	];
+
+	it("matches the unindexed ranking for representative queries", () => {
+		const index = createSearchIndex(fixtures);
+		for (const query of queries) {
+			const indexed = searchSkills(fixtures, query, { ...opts, index }).map((hit) => [hit.skill.name, hit.score]);
+			const plain = searchSkills(fixtures, query, opts).map((hit) => [hit.skill.name, hit.score]);
+			expect(indexed).toEqual(plain);
+		}
+	});
+
+	it("finds a tag-only hit through the index", () => {
+		const index = createSearchIndex(fixtures);
+		const tagsOf = (skill: Skill): string[] => (skill.name === "xlsx" ? ["table", "excel"] : []);
+		expect(searchSkills(fixtures, "table", { ...opts, index, tagsOf })[0]?.skill.name).toBe("xlsx");
 	});
 });
 
@@ -196,5 +226,24 @@ describe("duplicate names", () => {
 		const forward = searchSkills([user, project], "spreadsheet", opts).map((hit) => hit.skill.filePath);
 		const backward = searchSkills([project, user], "spreadsheet", opts).map((hit) => hit.skill.filePath);
 		expect(forward).toEqual(backward);
+	});
+});
+
+describe("catalog-owned search index", () => {
+	it("rebuilds after a catalog invalidation so an edited description is searchable", () => {
+		const state = createState({ ...DEFAULT_CONFIG, alwaysList: [], listAllBelow: 0 }, "/tmp/skill-lazy-index.json");
+		const original = makeSkill("writer", "Write prose");
+		state.skills = [original, ...fillers];
+		const catalog = currentCatalog(state);
+		expect(catalog).toBeDefined();
+		expect(state.searchIndex).toBeDefined();
+		expect(searchSkills(catalog!.all, "prose", { ...opts, index: state.searchIndex })[0]?.skill.name).toBe("writer");
+
+		const edited = { ...original, description: "Compose symphonies" };
+		state.skills = [edited, ...fillers];
+		invalidateCatalog(state);
+		const rebuilt = currentCatalog(state)!;
+		expect(searchSkills(rebuilt.all, "symphonies", { ...opts, index: state.searchIndex })[0]?.skill.name).toBe("writer");
+		expect(searchSkills(rebuilt.all, "prose", { ...opts, index: state.searchIndex })).toEqual([]);
 	});
 });

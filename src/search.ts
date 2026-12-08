@@ -9,6 +9,8 @@ export interface SearchOptions {
 	max: number;
 	/** Query aliases (built-in table merged with the user's). */
 	aliases: Record<string, string[]>;
+	/** Prebuilt token/tag index for this skill set. */
+	index?: SearchIndex;
 	/** Optional tags per skill; a throwing lookup is treated as "no tags". */
 	tagsOf?: (skill: Skill) => string[];
 }
@@ -94,16 +96,14 @@ const STOPWORDS = new Set([
 	"what", "when", "where", "which", "who", "why", "will", "with", "would", "write", "you", "your",
 ]);
 
-function countOf(haystack: string[], token: string): number {
-	let count = 0;
-	for (const entry of haystack) if (entry === token) count++;
-	return count;
-}
-
 /** First letters of the words in a name, so "tdd" reaches `test-driven-development`. */
 function acronymOf(name: string): string {
+	const cached = ACRONYM_CACHE.get(name);
+	if (cached !== undefined) return cached;
 	const words = name.split(/[^A-Za-z0-9]+/).filter((word) => word.length > 0);
-	return words.length < 2 ? "" : words.map((word) => word[0]!.toLowerCase()).join("");
+	const acronym = words.length < 2 ? "" : words.map((word) => word[0]!.toLowerCase()).join("");
+	rememberIn(ACRONYM_CACHE, name, acronym, NAME_CACHE_LIMIT);
+	return acronym;
 }
 
 /**
@@ -113,15 +113,45 @@ function acronymOf(name: string): string {
  */
 function stem(word: string): string {
 	if (word.length <= 4) return word;
+	const cached = STEM_CACHE.get(word);
+	if (cached !== undefined) return cached;
+	let stemmed = word;
 	for (const suffix of ["ations", "ation", "ition", "ions", "ion", "ings", "ing", "ers", "er", "ed", "es", "s"]) {
-		if (word.length - suffix.length >= 3 && word.endsWith(suffix)) return word.slice(0, -suffix.length);
+		if (word.length - suffix.length >= 3 && word.endsWith(suffix)) {
+			stemmed = word.slice(0, -suffix.length);
+			break;
+		}
 	}
-	return word;
+	rememberIn(STEM_CACHE, word, stemmed, STEM_CACHE_LIMIT);
+	return stemmed;
+}
+
+/**
+ * The scorer asks the same questions about the same strings on every turn: the acronym of a name,
+ * the stem of a word, the normalised form of a query. Remembering the answers is what makes the
+ * per-token work a Map lookup instead of a regex.
+ */
+const NAME_CACHE_LIMIT = 2048;
+const STEM_CACHE_LIMIT = 8192;
+const ACRONYM_CACHE = new Map<string, string>();
+const STEM_CACHE = new Map<string, string>();
+const NORMALIZE_CACHE = new Map<string, string>();
+
+function rememberIn(cache: Map<string, string>, key: string, value: string, limit: number): string {
+	if (cache.size >= limit) {
+		const oldest = cache.keys().next().value;
+		if (oldest !== undefined) cache.delete(oldest);
+	}
+	cache.set(key, value);
+	return value;
 }
 
 /** Lowercase and drop everything that is not a letter or a digit, so "code review" meets "code-review". */
 function normalize(text: string): string {
-	return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+	const cached = NORMALIZE_CACHE.get(text);
+	if (cached !== undefined) return cached;
+	const normalized = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+	return rememberIn(NORMALIZE_CACHE, text, normalized, NAME_CACHE_LIMIT);
 }
 
 /** Levenshtein distance, used only for typo fallback. */
@@ -179,13 +209,14 @@ const textCache = new Map<string, SkillText>();
  * worth keeping. The key carries the text itself: a skill edited on disk gets a new key, and no
  * file has to be stat'ed to notice.
  */
-function skillText(skill: Skill): SkillText {
-	const key = `${skill.filePath}::${skill.name}::${skill.description}`;
-	const cached = textCache.get(key);
-	if (cached) return cached;
+function skillKey(skill: Skill): string {
+	return `${skill.filePath}::${skill.name}::${skill.description}`;
+}
+
+function buildSkillText(skill: Skill): SkillText {
 	const nameTokens = tokenize(skill.name);
 	const descriptionTokens = tokenize(skill.description);
-	const built: SkillText = {
+	return {
 		nameTokens,
 		lowerName: skill.name.toLowerCase(),
 		normalizedName: normalize(skill.name),
@@ -194,12 +225,228 @@ function skillText(skill: Skill): SkillText {
 		stemmedDescription: new Set(descriptionTokens.map(stem)),
 		dfTokens: new Set([...nameTokens, ...descriptionTokens]),
 	};
+}
+
+/** Identity cache: the catalog keeps its own skill objects, so a repeating turn hits this one. */
+const textByIdentity = new WeakMap<Skill, SkillText>();
+
+function rememberSkillText(skill: Skill, built: SkillText): SkillText {
+	textByIdentity.set(skill, built);
+	const key = skillKey(skill);
 	if (textCache.size >= TEXT_CACHE_LIMIT) {
 		const oldest = textCache.keys().next().value;
 		if (oldest !== undefined) textCache.delete(oldest);
 	}
 	textCache.set(key, built);
 	return built;
+}
+
+function skillText(skill: Skill): SkillText {
+	const identity = textByIdentity.get(skill);
+	if (identity !== undefined) return identity;
+	const key = skillKey(skill);
+	const cached = textCache.get(key);
+	if (cached) {
+		// The same content arrived as a new object: keep both handles on the built text.
+		textByIdentity.set(skill, cached);
+		return cached;
+	}
+	return rememberSkillText(skill, buildSkillText(skill));
+}
+
+/** Tag words repeat across skills ("bench", "perf"), so tokenising each one twice is waste. */
+const TAG_TOKEN_CACHE_LIMIT = 4096;
+const tagTokenCache = new Map<string, string[]>();
+
+function tagTokensOf(tag: string): string[] {
+	const cached = tagTokenCache.get(tag);
+	if (cached) return cached;
+	const tokens = tokenize(tag);
+	if (tagTokenCache.size >= TAG_TOKEN_CACHE_LIMIT) {
+		const oldest = tagTokenCache.keys().next().value;
+		if (oldest !== undefined) tagTokenCache.delete(oldest);
+	}
+	tagTokenCache.set(tag, tokens);
+	return tokens;
+}
+
+interface IndexEntry {
+	skill: Skill;
+	text: SkillText;
+	acronym: string;
+	tags: string[];
+}
+
+function addToIndex(index: Map<string, Skill[]>, tokens: Iterable<string>, skill: Skill): void {
+	for (const token of tokens) {
+		if (token.length === 0) continue;
+		const bucket = index.get(token);
+		if (bucket) bucket.push(skill);
+		else index.set(token, [skill]);
+	}
+}
+
+/** Already-lowercase ASCII needs no normalising: tokenise() only ever emits this shape. */
+const PLAIN_TOKEN = /^[a-z0-9]+$/;
+
+/** Whether any name word starts with the token, or the token starts with the word. */
+function nameTokenTouches(nameTokens: string[], token: string): boolean {
+	for (const nameToken of nameTokens) {
+		if (nameToken.startsWith(token) || token.startsWith(nameToken)) return true;
+	}
+	return false;
+}
+
+/** A tag match without allocating a flattened token list for every skill scored. */
+function matchesTag(tags: string[], token: string): boolean {
+	for (const tag of tags) {
+		for (const tagToken of tagTokensOf(tag)) {
+			if (tagToken === token || tagToken.startsWith(token)) return true;
+		}
+	}
+	return false;
+}
+
+function addPrefixes(into: Set<string>, token: string): void {
+	const normalized = PLAIN_TOKEN.test(token) ? token : normalize(token);
+	for (let length = 2; length <= Math.min(normalized.length, 4); length++) into.add(normalized.slice(0, length));
+}
+
+function prefixesOf(token: string): Set<string> {
+	const prefixes = new Set<string>();
+	addPrefixes(prefixes, token);
+	return prefixes;
+}
+
+/**
+ * A token/tag index for one skill set. The catalog owns it, so name, description and tag changes
+ * invalidate it with the same `/skills reload` that clears the catalog and the tag cache.
+ */
+export class SearchIndex {
+	private readonly entries = new Map<Skill, IndexEntry>();
+	private readonly tokenIndex = new Map<string, Skill[]>();
+	private readonly prefixIndex = new Map<string, Skill[]>();
+	private readonly acronymIndex = new Map<string, Skill[]>();
+	private readonly dfCache = new WeakMap<Skill[], Map<string, number>>();
+	private readonly members: Set<Skill>;
+	private readonly allowedCache = new WeakMap<Skill[], Set<Skill>>();
+	private readonly allSkills: Skill[];
+	private tagIndex: Map<string, Skill[]> | undefined;
+
+	constructor(skills: Skill[]) {
+		this.allSkills = skills;
+		this.members = new Set(skills);
+		const seen = new Set<string>();
+		const prefixes = new Set<string>();
+		for (const skill of skills) {
+			const text = rememberSkillText(skill, buildSkillText(skill));
+			const acronym = acronymOf(skill.name);
+			this.entries.set(skill, { skill, text, acronym, tags: [] });
+			seen.clear();
+			for (const token of text.dfTokens) seen.add(token);
+			for (const token of text.stemmedDescription) seen.add(token);
+			addToIndex(this.tokenIndex, seen, skill);
+			prefixes.clear();
+			for (const token of seen) addPrefixes(prefixes, token);
+			addToIndex(this.prefixIndex, prefixes, skill);
+			if (acronym.length > 1) addToIndex(this.acronymIndex, [acronym], skill);
+		}
+	}
+
+	/** Document frequencies for this exact skill set, reused across turns. */
+	df(skills: Skill[]): Map<string, number> {
+		const cached = this.dfCache.get(skills);
+		if (cached) return cached;
+		const df = new Map<string, number>();
+		for (const skill of skills) {
+			const entry = this.entries.get(skill);
+			if (!entry) continue;
+			for (const token of entry.text.dfTokens) df.set(token, (df.get(token) ?? 0) + 1);
+		}
+		this.dfCache.set(skills, df);
+		return df;
+	}
+
+	/** Tags captured when the index was built; empty until a search asks for tags. */
+	tagsOf(skill: Skill): string[] {
+		return this.entries.get(skill)?.tags ?? [];
+	}
+
+	private ensureTags(tagsOf: (skill: Skill) => string[]): Map<string, Skill[]> {
+		if (this.tagIndex) return this.tagIndex;
+		const index = new Map<string, Skill[]>();
+		let reads = 0;
+		for (const entry of this.entries.values()) {
+			// Every tag costs a file read, so a catalog past the scan guard tags only its head:
+			// the same budget the unindexed path spends on its strongest candidates.
+			if (reads >= MAX_TAG_SCAN) break;
+			reads++;
+			let tags: string[] = [];
+			try {
+				tags = tagsOf(entry.skill) ?? [];
+			} catch {
+				tags = [];
+			}
+			entry.tags = tags;
+			const tokens = new Set<string>();
+			for (const tag of tags) {
+				for (const token of tagTokensOf(tag)) {
+					tokens.add(token);
+					for (const prefix of prefixesOf(token)) tokens.add(prefix);
+				}
+			}
+			addToIndex(index, tokens, entry.skill);
+		}
+		this.tagIndex = index;
+		return index;
+	}
+
+	/** Skills that can possibly match one query token, tag or acronym. */
+	candidates(skills: Skill[], query: ExpandedQuery, tagsOf?: (skill: Skill) => string[]): Skill[] {
+		if (skills.length === 0 || query.tokens.length === 0) return skills;
+		let allowed = this.allowedCache.get(skills);
+		if (!allowed) {
+			allowed = skills === this.allSkills ? this.members : new Set(skills);
+			this.allowedCache.set(skills, allowed);
+		}
+		const found = new Set<Skill>();
+		// A bucket holding a big share of the catalog cannot narrow anything: every skill in it
+		// comes back only to be scored at zero. The floor keeps small catalogs out of this, where
+		// the whole scan is short anyway.
+		const noisyBucket = Math.max(24, Math.floor(skills.length * 0.2));
+		const collect = (bucket: Skill[] | undefined): void => {
+			if (!bucket || bucket.length > noisyBucket) return;
+			for (const skill of bucket) if (allowed.has(skill)) found.add(skill);
+		};
+
+		for (const token of query.tokens) {
+			collect(this.tokenIndex.get(token));
+			for (const prefix of prefixesOf(token)) collect(this.prefixIndex.get(prefix));
+		}
+		const normalizedQuery = normalize(query.text);
+		if (normalizedQuery.length > 1) collect(this.acronymIndex.get(normalizedQuery));
+		if (normalizedQuery.length >= 2) {
+			collect(this.prefixIndex.get(normalizedQuery.slice(0, Math.min(normalizedQuery.length, 4))));
+		}
+		for (const phrase of query.phrases) {
+			const normalized = normalize(phrase);
+			if (normalized.length >= 2) {
+				collect(this.prefixIndex.get(normalized.slice(0, Math.min(normalized.length, 4))));
+			}
+		}
+		if (tagsOf) {
+			const tagIndex = this.ensureTags(tagsOf);
+			for (const token of query.tokens) {
+				collect(tagIndex.get(token));
+				for (const prefix of prefixesOf(token)) collect(tagIndex.get(prefix));
+			}
+		}
+		return found.size === 0 ? skills : [...found];
+	}
+}
+
+export function createSearchIndex(skills: Skill[]): SearchIndex {
+	return new SearchIndex(skills);
 }
 
 /** Score one skill for one query. Exported so tests and callers can reason about a single row. */
@@ -210,7 +457,6 @@ export function scoreSkillDetail(
 	tags: string[] = [],
 ): SkillScore {
 	const text = skillText(skill);
-	const tagTokens = tags.flatMap((tag) => tokenize(tag));
 	const normalizedQuery = normalize(query.text);
 
 	let total = 0;
@@ -218,18 +464,14 @@ export function scoreSkillDetail(
 	let strong = false;
 	for (const token of query.tokens) {
 		const strength = query.literal.has(token) ? 1 : ALIAS_TOKEN_WEIGHT;
+		const cjk = isSingleCjkChar(token);
 		let weight = 0;
 		if (text.nameTokens.includes(token)) weight = NAME_WEIGHT;
-		else if (
-			token.length >= MIN_PREFIX &&
-			text.nameTokens.some((nameToken) => nameToken.startsWith(token) || token.startsWith(nameToken))
-		) {
+		else if (token.length >= MIN_PREFIX && nameTokenTouches(text.nameTokens, token)) {
 			weight = NAME_TOKEN_PREFIX_WEIGHT;
 		}
 		if (token.length >= MIN_PREFIX && text.lowerName.startsWith(token)) weight = Math.max(weight, NAME_PREFIX_WEIGHT);
-		if (weight === 0 && tagTokens.some((tagToken) => tagToken === token || tagToken.startsWith(token))) {
-			weight = TAG_WEIGHT;
-		}
+		if (weight === 0 && matchesTag(tags, token)) weight = TAG_WEIGHT;
 		if (weight === 0 && text.stemmedDescription.has(stem(token))) weight = DESCRIPTION_WEIGHT;
 		if (weight === 0 && text.lowerDescription.includes(token)) weight = DESCRIPTION_SUBSTRING_WEIGHT;
 		if (weight === 0) continue;
@@ -238,8 +480,8 @@ export function scoreSkillDetail(
 		const realWord =
 			weight > DESCRIPTION_SUBSTRING_WEIGHT ||
 			(weight === DESCRIPTION_SUBSTRING_WEIGHT && token.length >= MIN_SUBSTRING_STRONG);
-		if (realWord && !isSingleCjkChar(token)) strong = true;
-		const adjusted = isSingleCjkChar(token) ? weight * CJK_CHAR_WEIGHT : weight;
+		if (realWord && !cjk) strong = true;
+		const adjusted = cjk ? weight * CJK_CHAR_WEIGHT : weight;
 		raw += adjusted * strength;
 		total += adjusted * (idf.get(token) ?? 1) * strength;
 	}
@@ -360,7 +602,8 @@ export function searchSkills(skills: Skill[], query: string, opts: SearchOptions
 	};
 
 	const expanded = withoutStopwords(expandQuery(trimmed, opts.aliases));
-	const df = documentFrequencies(skills);
+	const index = opts.index;
+	const df = index ? index.df(skills) : documentFrequencies(skills);
 	const idf = new Map<string, number>();
 	for (const token of expanded.tokens) idf.set(token, Math.log(1 + skills.length / Math.max(1, df.get(token) ?? 0)));
 
@@ -369,19 +612,26 @@ export function searchSkills(skills: Skill[], query: string, opts: SearchOptions
 		return { skill, score: detail.strong ? detail.score : 0, raw: detail.strong ? detail.raw : 0 };
 	};
 
-	// Score everything from the text in memory first, then spend the file reads on the few that
-	// could still matter: a tag should reorder the top of the list, not re-read the whole disk.
-	const base = skills
-		.map((skill) => scored(skill, []))
-		.filter((hit) => hit.score > 0)
-		.sort(compareHits);
-	// Past MAX_TAG_SCAN only the strongest candidates get their frontmatter read, so a skill that
-	// matches nothing but a tag drops out of the results. That is the price of not reading a
-	// thousand files per search.
-	const rescored = skills.length <= MAX_TAG_SCAN ? skills : base.slice(0, MAX_TAG_CANDIDATES).map((hit) => hit.skill);
+	let candidates: Skill[];
+	let tagsFor: (skill: Skill) => string[];
+	if (index) {
+		// The index knows which skills share a token, prefix, acronym or tag with the query. Scoring
+		// those once is the same ranking as scoring the whole catalog twice.
+		candidates = index.candidates(skills, expanded, opts.tagsOf ? tagsOf : undefined);
+		tagsFor = opts.tagsOf ? (skill) => index.tagsOf(skill) : () => [];
+	} else {
+		// Without an index, score every skill from text first and spend file reads on the few that
+		// could still matter. Past MAX_TAG_SCAN only the strongest candidates get tags read.
+		const base = skills
+			.map((skill) => scored(skill, []))
+			.filter((hit) => hit.score > 0)
+			.sort(compareHits);
+		candidates = skills.length <= MAX_TAG_SCAN ? skills : base.slice(0, MAX_TAG_CANDIDATES).map((hit) => hit.skill);
+		tagsFor = opts.tagsOf ? tagsOf : () => [];
+	}
 
-	const hits = rescored
-		.map((skill) => scored(skill, opts.tagsOf ? tagsOf(skill) : []))
+	const hits = candidates
+		.map((skill) => scored(skill, tagsFor(skill)))
 		.filter((hit) => hit.score > 0 && hit.raw >= MIN_HIT_SCORE);
 
 	if (hits.length === 0) return fuzzyHits(skills, trimmed, max);

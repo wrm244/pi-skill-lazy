@@ -138,6 +138,7 @@ export function executeSkillTool(state: RouterState, params: SkillToolParams): S
 		const hits = searchSkills(catalog.all, query, {
 			max,
 			aliases: effectiveAliases(state.config.aliases),
+			index: state.searchIndex,
 			tagsOf: (skill) => state.tags.get(skill),
 		});
 		if (hits.length === 0) {
@@ -161,6 +162,7 @@ export function executeSkillTool(state: RouterState, params: SkillToolParams): S
 		const suggestions = searchSkills(catalog.all, name, {
 			max: 3,
 			aliases: effectiveAliases(state.config.aliases),
+			index: state.searchIndex,
 			tagsOf: (skill) => state.tags.get(skill),
 		});
 		// A fragment of a long name is enough: "code review" should reach requesting-code-review
