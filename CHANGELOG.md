@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.3]
+
+Documentation release after the package was listed in the Pi gallery. No behavior change.
+
+- **Rewrite the README in both languages.** Every English block is followed by its Chinese, with the same outline in each: what it does, why, install, configuration, commands, the session banner, cost and compatibility. Corrected what the old text blurred — `alwaysHide` removes a skill entirely rather than only unhiding it, `listAllBelow` is `<=`, the inline list stops growing at 60 names, three shortest descriptions are promoted when nothing matches `alwaysList`, and alias matching is substring for CJK keys but whole-word for Latin ones. The before/after numbers now agree everywhere: 4.8K tokens to about 1.0K at 57 skills.
+- **Describe the session banner.** New section on the `[skill-lazy]` line and its `/skills` hints, since it is the first thing a user sees and the old README never mentioned it.
+
 ## [0.5.2]
 
 Answering a screenshot of the first screen: the banner did not line up with the panels around it.

@@ -118,7 +118,7 @@ You do not need the model to find a skill for you:
 
 ```
 /skills doctor
-plugin: 0.5.2
+plugin: 0.5.3
 config: /Users/you/.pi/agent/skill-lazy.json (missing, built-in defaults in use)
 enabled: yes
 skills: 57 installed
@@ -126,7 +126,7 @@ listed in prompt: 5
 hidden behind the skill tool: 52
 prompt section: 1529 chars (about 382 tokens)
 routing: active
-published: 0.5.2 (up to date)
+published: 0.5.3 (up to date)
 ```
 
 `/skill:name` still works for hidden skills: the host resolves skill commands against the installed set, not against the prompt.

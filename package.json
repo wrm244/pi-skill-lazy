@@ -1,6 +1,6 @@
 {
   "name": "pi-skill-lazy",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "Keep only the skills you need in Pi's system prompt; route the rest through a searchable skill tool.",
   "keywords": [
     "pi-package",
