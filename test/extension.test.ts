@@ -1,9 +1,17 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ExtensionAPI, Skill } from "@earendil-works/pi-coding-agent";
+import type {
+	CustomEntry,
+	EntryRenderer,
+	EntryRenderOptions,
+	ExtensionAPI,
+	Skill,
+	Theme,
+} from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import skillRouter from "../extensions/skill-lazy.ts";
+import { renderStartupNotice } from "../src/section.ts";
 
 const ALWAYS = [
 	"brainstorming",
@@ -45,11 +53,14 @@ function harness(activeTools: string[] = ["read", "skill"]) {
 	const commands = new Map<string, (args: string, ctx: unknown) => unknown>();
 	const tools: { name: string; defaultActive?: boolean }[] = [];
 	const setCalls: string[][] = [];
+	const renderers = new Map<string, EntryRenderer>();
 	let currentTools = [...activeTools];
 	let loading = true;
 	const pi = {
 		registerTool: (tool: { name: string; defaultActive?: boolean }) => tools.push(tool),
-		registerEntryRenderer: () => {},
+		registerEntryRenderer: (customType: string, renderer: EntryRenderer) => {
+			renderers.set(customType, renderer);
+		},
 		registerCommand: (name: string, command: { handler: (args: string, ctx: unknown) => unknown }) =>
 			commands.set(name, command.handler),
 		on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) => handlers.set(event, handler),
@@ -70,7 +81,7 @@ function harness(activeTools: string[] = ["read", "skill"]) {
 	const turn = (event: Record<string, unknown>, ctx: Record<string, unknown>) =>
 		handlers.get("before_agent_start")!(event, ctx);
 	const command = (args: string, ctx: Record<string, unknown>) => commands.get("skills")!(args, ctx);
-	return { appended, tools, setCalls, start, turn, command };
+	return { appended, tools, setCalls, renderers, start, turn, command };
 }
 
 function ctxWith(prompt: string, entries: unknown[] = []): Record<string, unknown> {
@@ -108,11 +119,19 @@ afterEach(() => {
 
 describe("startup banner", () => {
 	it("is posted when the session opens, before anything is typed", async () => {
-		const { appended, start } = harness();
+		const { appended, renderers, start } = harness();
 		await start({ reason: "startup" }, ctxWith(hostPrompt(NAMES)));
 		expect(banners(appended)).toEqual([
-			"[skill-lazy] 5 skills stay in the prompt; the other 15 of 20 are behind the skill tool. /skills lists all, /skills search <query> finds one.",
+			"[skill-lazy] 5 skills stay in the prompt; the other 15 of 20 are behind the skill tool.\n  /skills lists all, /skills search <query> finds one.",
 		]);
+		// The banner is drawn the way the host draws its own panels: heading in the first column.
+		const render = renderers.get("skill-lazy-startup");
+		const theme = { fg: (_color: string, text: string) => text } as unknown as Theme;
+		const entry = { customType: "skill-lazy-startup", data: { text: renderStartupNotice(5, 15) } } as unknown as CustomEntry;
+		const component = render?.(entry, { expanded: false } as EntryRenderOptions, theme);
+		const lines = component?.render(200).map((line) => line.trimEnd());
+		expect(lines?.[0]).toBe("[skill-lazy] 5 skills stay in the prompt; the other 15 of 20 are behind the skill tool.");
+		expect(lines?.[1]).toBe("  /skills lists all, /skills search <query> finds one.");
 	});
 
 	it("is not posted a second time by the first turn", async () => {

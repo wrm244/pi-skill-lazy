@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+Answering a screenshot of the first screen: the banner did not line up with the panels around it.
+
+- **Line the banner up with the panels above it.** The startup notice was wrapped in a `Text` with the default one-column padding, so `[skill-lazy]` started a column right of the host's own `[Extensions]`. The entry renderer now pads zero like those sections and draws the tag as a heading with the rest of the line and the indented body in dim, so the heading sits in the first column and the tips line reads as its body. A test renders the entry and checks both columns.
+
 ## [0.5.1]
 
 Answering a review of the search path and of the code around it. The theme is: a search that rescored every installed skill on every turn was paying for the catalog, not for the question.

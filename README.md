@@ -65,11 +65,11 @@ Filler words are dropped and a hit has to match a name, a tag or a description w
 
 ## Startup banner
 
-Pi's own `[Skills]` panel lists everything in the agent directory, so it cannot say which skills the prompt kept. The plugin therefore posts one line as soon as the session opens, before anything is typed:
+Pi's own `[Skills]` panel lists everything in the agent directory, so it cannot say which skills the prompt kept. The plugin therefore posts a short note as soon as the session opens, before anything is typed. It is laid out like Pi's own `[Extensions]` and `[Skills]` panels — heading in the first column, body indented two spaces — so it reads as one of them:
 
 ```
 [skill-lazy] 5 skills stay in the prompt; the other 52 of 57 are behind the skill tool.
-/skills lists all, /skills search <query> finds one.
+  /skills lists all, /skills search <query> finds one.
 ```
 
 It appears once per session, in the transcript, and costs no prompt tokens — the model never sees it. A resumed, forked or reloaded session keeps the banner it already has instead of repeating it. When the host's prompt lists no skills there is nothing to count yet, and the first turn posts the banner from the real catalog instead.

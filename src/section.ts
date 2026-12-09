@@ -51,20 +51,29 @@ function spread(names: string[], count: number): string[] {
 	return Array.from({ length: count }, (_, index) => names[Math.min(names.length - 1, Math.floor(index * step))]!);
 }
 
+/** The tag the banner's heading line is coloured by; also what the renderer keys on. */
+export const STARTUP_TAG = "[skill-lazy]";
+
 /**
- * One-line banner shown in the transcript when a session starts, so the host's `[Skills]`
- * panel is not the only thing a person sees: it says how many skills the prompt kept and
- * where the rest went.
+ * The two lines under a startup heading: where nothing is routed the first one says so, and
+ * the same two `/skills` hints close every banner.
+ */
+const STARTUP_TIPS = "  /skills lists all, /skills search <query> finds one.";
+
+/**
+ * Banner shown in the transcript when a session starts, so the host's `[Extensions]`/`[Skills]`
+ * panels are not the only thing a person sees: it says how many skills the prompt kept and where
+ * the rest went.
+ *
+ * Laid out the way those panels are — a `[tag]` heading at the left margin and a two-space
+ * indented body line — so the banner reads as one of them instead of a stray paragraph.
  */
 export function renderStartupNotice(listed: number, hidden: number): string {
 	const total = listed + hidden;
-	if (total === 0) return "[skill-lazy] no skills are installed yet.";
-	if (hidden === 0) {
-		return `[skill-lazy] all ${total} skills are listed in the prompt; nothing is routed through the skill tool.`;
-	}
-	const stay = listed === 1 ? "1 skill stays" : `${listed} skills stay`;
-	return (
-		`[skill-lazy] ${stay} in the prompt; the other ${hidden} of ${total} are behind the skill tool. ` +
-		`/skills lists all, /skills search <query> finds one.`
-	);
+	if (total === 0) return `${STARTUP_TAG} no skills are installed yet.`;
+	const summary =
+		hidden === 0
+			? `all ${total} skills are listed in the prompt; nothing is routed through the skill tool.`
+			: `${listed === 1 ? "1 skill stays" : `${listed} skills stay`} in the prompt; the other ${hidden} of ${total} are behind the skill tool.`;
+	return `${STARTUP_TAG} ${summary}\n${STARTUP_TIPS}`;
 }

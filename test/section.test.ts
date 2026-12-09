@@ -1,6 +1,6 @@
 import type { Skill } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
-import { renderSkillSection, renderStartupNotice, SECTION_NAME } from "../src/section.ts";
+import { renderSkillSection, renderStartupNotice, SECTION_NAME, STARTUP_TAG } from "../src/section.ts";
 
 function makeSkill(name: string): Skill {
 	return {
@@ -71,6 +71,10 @@ describe("renderSkillSection", () => {
 		expect(notice).toContain("5 skills stay");
 		expect(notice).toContain("the other 52 of 57");
 		expect(notice).toContain("/skills search");
+		// Laid out like the host's own `[Extensions]` panel: heading in the first column, body indented.
+		const [heading = "", ...body] = notice.split("\n");
+		expect(heading.startsWith(`${STARTUP_TAG} `)).toBe(true);
+		expect(body).toEqual(["  /skills lists all, /skills search <query> finds one."]);
 	});
 
 	it("says nothing is routed when every skill is listed", () => {

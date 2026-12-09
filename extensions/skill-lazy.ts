@@ -14,7 +14,7 @@ import {
 	TOOL_PROMPT_GUIDELINES,
 	TOOL_PROMPT_SNIPPET,
 } from "../src/prompt.ts";
-import { renderStartupNotice } from "../src/section.ts";
+import { renderStartupNotice, STARTUP_TAG } from "../src/section.ts";
 import { hasCustomEntry } from "../src/session.ts";
 import { createState, invalidateCatalog, seedSkills, type RouterState } from "../src/state.ts";
 import { executeSkillTool, skillToolParameters, type SkillToolParams } from "../src/tool.ts";
@@ -107,9 +107,16 @@ export default function skillRouter(pi: ExtensionAPI): void {
 
 	pi.registerEntryRenderer<{ text: string }>(STARTUP_TYPE, (entry, _options, theme) => {
 		const data = entry.data as { text?: unknown } | undefined;
-		const text = typeof data?.text === "string" ? data.text : "[skill-lazy] routing is active.";
-		const body = text.startsWith("[skill-lazy] ") ? text.slice("[skill-lazy] ".length) : text;
-		return new Text(`${theme.fg("mdHeading", "[skill-lazy]")} ${theme.fg("dim", body)}`);
+		const text = typeof data?.text === "string" ? data.text : `${STARTUP_TAG} routing is active.`;
+		// The banner is laid out like the host's own `[Extensions]` panel: a heading at the left
+		// margin, then indented body lines. `Text` pads a column on each side by default, which
+		// would leave the heading one column right of every panel above it, so the padding is off.
+		const [heading = "", ...body] = text.split("\n");
+		const title = heading.startsWith(STARTUP_TAG)
+			? `${theme.fg("mdHeading", STARTUP_TAG)}${theme.fg("dim", heading.slice(STARTUP_TAG.length))}`
+			: theme.fg("dim", heading);
+		const lines = [title, ...body.map((line) => theme.fg("dim", line))];
+		return new Text(lines.join("\n"), 0, 0);
 	});
 
 	pi.registerCommand("skills", {
