@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.5.2]
 
 Answering a screenshot of the first screen: the banner did not line up with the panels around it.
 
